@@ -177,8 +177,8 @@ function getActivePlayersList() {
 function setAerialViewMode(active) {
   environment.setAerialPreview(active);
   if (active) {
-    camera.near = 2.0;
-    camera.far = 5200;
+    camera.near = 6.0;
+    camera.far = 15000;
   } else {
     camera.near = 0.35;
     camera.far = 1900;

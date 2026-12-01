@@ -84,9 +84,9 @@ export class SunsetEnvironment {
     const grassTex = new THREE.CanvasTexture(canvas);
     grassTex.wrapS = THREE.RepeatWrapping;
     grassTex.wrapT = THREE.RepeatWrapping;
-    grassTex.repeat.set(190, 190);
+    grassTex.repeat.set(400, 400);
 
-    const groundGeo = new THREE.PlaneGeometry(7500, 7500);
+    const groundGeo = new THREE.PlaneGeometry(16000, 16000);
     const groundMat = new THREE.MeshLambertMaterial({ map: grassTex });
 
     this.ground = new THREE.Mesh(groundGeo, groundMat);
@@ -116,6 +116,7 @@ export class SunsetEnvironment {
       inst.setMatrixAt(i, dummy.matrix);
     }
     inst.instanceMatrix.needsUpdate = true;
+    this.hillsMesh = inst;
     this.scene.add(inst);
   }
 
@@ -147,13 +148,16 @@ export class SunsetEnvironment {
       }
     }
     inst.instanceMatrix.needsUpdate = true;
+    this.cloudsMesh = inst;
     this.scene.add(inst);
   }
 
   setAerialPreview(active) {
+    if (this.cloudsMesh) this.cloudsMesh.visible = !active;
+    if (this.hillsMesh) this.hillsMesh.visible = !active;
     if (active) {
-      this.scene.fog.near = 2800;
-      this.scene.fog.far = 6000;
+      this.scene.fog.near = 6500;
+      this.scene.fog.far = 16000;
     } else {
       this.scene.fog.near = 560;
       this.scene.fog.far = 1750;

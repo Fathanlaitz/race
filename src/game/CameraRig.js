@@ -58,26 +58,27 @@ export class CameraRig {
       lookTarget.addScaledVector(screenRight, -1.25);
     }
 
+    this.camera.up.set(0, 1, 0);
     this.camera.lookAt(lookTarget);
-    this.camera.rotation.z = 0;
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 48, dt * 5);
     this.camera.updateProjectionMatrix();
   }
 
-  // Slowly rotating 3D aerial diorama camera showcasing the entire real 3D F1 circuit during voting!
+  // Slowly rotating, zoomed-out 3D aerial diorama camera showcasing the entire real 3D F1 circuit during voting!
   updateCircuitPreviewOrbit(bounds, dt) {
-    this.circuitOrbitAngle += dt * 0.22;
-    const orbitDist = bounds.radius * 1.18;
-    const altitude = bounds.radius * 0.78;
+    this.circuitOrbitAngle += dt * 0.2;
+    const orbitDist = bounds.radius * 1.68;
+    const altitude = bounds.radius * 1.45;
 
     const camX = bounds.centerX + Math.sin(this.circuitOrbitAngle) * orbitDist;
     const camZ = bounds.centerZ + Math.cos(this.circuitOrbitAngle) * orbitDist;
 
     this.camera.position.set(camX, altitude, camZ);
-    // Offset look slightly downward so the 3D circuit sits nicely in the upper preview zone above the voting grid
-    this.camera.lookAt(bounds.centerX, -bounds.radius * 0.12, bounds.centerZ);
-    this.camera.rotation.z = 0;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 46, dt * 5);
+    // Keep camera strictly upright (never overwrite Euler rotation.z after lookAt, which flips +Z views upside-down!)
+    this.camera.up.set(0, 1, 0);
+    // Aim slightly below ground center so the entire circuit frames cleanly above the bottom voting dock
+    this.camera.lookAt(bounds.centerX, -bounds.radius * 0.25, bounds.centerZ);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 50, dt * 5);
     this.camera.updateProjectionMatrix();
   }
 
@@ -174,6 +175,7 @@ export class CameraRig {
     const sy = (Math.cos(this.shakeTime * 63) + Math.sin(this.shakeTime * 97)) * 0.5 * totalShake;
 
     this.camera.position.set(this.currentPos.x + sx, this.currentPos.y + sy, this.currentPos.z + sx * 0.5);
+    this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.currentLook.x + sx * 0.4, this.currentLook.y + sy * 0.4, this.currentLook.z);
 
     // Subtle realistic cornering horizon banking (roll)
