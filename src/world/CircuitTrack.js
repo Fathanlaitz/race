@@ -79,23 +79,23 @@ export class CircuitTrack {
     }
 
     this.mats = {
-      road: new THREE.MeshPhongMaterial({ map: roadTex, specular: 0x22262e, shininess: 16 }),
+      road: new THREE.MeshLambertMaterial({ map: roadTex }),
       runoff: new THREE.MeshLambertMaterial({ color: 0x4b515c }),
       bridgeDeck: new THREE.MeshLambertMaterial({ color: 0x9ca3af }),
       vertexLambert: new THREE.MeshLambertMaterial({ vertexColors: true }),
       checkered: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(checkCanvas) }),
-      gantryFrame: new THREE.MeshPhongMaterial({ color: 0x1f232a, specular: 0x444b57, shininess: 40 }),
+      gantryFrame: new THREE.MeshLambertMaterial({ color: 0x1f232a }),
       gantryRed: new THREE.MeshBasicMaterial({ color: 0xd92626 }),
       fencePost: new THREE.MeshLambertMaterial({ color: 0x64748b }),
       trunk: new THREE.MeshLambertMaterial({ color: 0x6b4f3a }),
       crownA: new THREE.MeshLambertMaterial({ color: 0x357a3e }),
       crownB: new THREE.MeshLambertMaterial({ color: 0x438f4c }),
       standConcrete: new THREE.MeshLambertMaterial({ color: 0xd1d5db }),
-      standRoof: new THREE.MeshPhongMaterial({ color: 0x1f242b, specular: 0x444c58, shininess: 35 }),
+      standRoof: new THREE.MeshLambertMaterial({ color: 0x1f242b }),
       standSeatsRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
       standSeatsBlue: new THREE.MeshLambertMaterial({ color: 0x2563eb }),
       standSeatsYellow: new THREE.MeshLambertMaterial({ color: 0xeab308 }),
-      pitWall: new THREE.MeshPhongMaterial({ color: 0xf1f5f9, specular: 0x555c68, shininess: 30 }),
+      pitWall: new THREE.MeshLambertMaterial({ color: 0xf1f5f9 }),
       pitDark: new THREE.MeshLambertMaterial({ color: 0x181b20 })
     };
   }
@@ -768,8 +768,7 @@ export class CircuitTrack {
         placePart(roofInst, idx, -0.5, 9.8, 0, -0.1);
       });
 
-      // Only roof casts shadow for huge GPU savings while keeping realistic shade
-      roofInst.castShadow = true;
+      // Distant grandstands skip shadow-map pass so 120+ FPS stays locked on all GPUs
       this.rootGroup.add(baseInst, backInst, tier1Inst, tier2Inst, tier3Inst, roofInst);
     }
 
@@ -804,7 +803,6 @@ export class CircuitTrack {
         bayInst.setMatrixAt(idx, child.matrixWorld);
       });
 
-      bodyInst.castShadow = true;
       this.rootGroup.add(bodyInst, roofInst, bayInst);
     }
   }

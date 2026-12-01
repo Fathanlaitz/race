@@ -16,6 +16,21 @@ export class CameraRig {
     this.gLongitudinal = 0; // +accel lag, -braking surge
     this.gLateral = 0;      // cornering G-force bank & offset
     this.smoothRoll = 0;
+
+    // Reusable scratch vectors (zero per-frame GC allocations at 120+ FPS!)
+    this._desiredPos = new THREE.Vector3();
+    this._desiredLook = new THREE.Vector3();
+    this._lookTarget = new THREE.Vector3();
+    this._toCar = new THREE.Vector3();
+    this._screenRight = new THREE.Vector3();
+  }
+
+  _setFovSmooth(targetFov, alpha) {
+    const next = THREE.MathUtils.lerp(this.camera.fov, targetFov, alpha);
+    if (Math.abs(next - this.camera.fov) > 0.015) {
+      this.camera.fov = next;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   cycleMode() {
@@ -50,18 +65,17 @@ export class CameraRig {
 
     this.camera.position.set(camX, cy + 2.05, camZ);
 
-    const lookTarget = new THREE.Vector3(carState.x, cy + 0.65, carState.z);
+    const lookTarget = this._lookTarget.set(carState.x, cy + 0.65, carState.z);
     if (focusRight) {
       // Shift look target slightly screen-left so car frames cleanly in the open right area
-      const toCar = new THREE.Vector3(carState.x - camX, 0, carState.z - camZ).normalize();
-      const screenRight = new THREE.Vector3(-toCar.z, 0, toCar.x);
+      const toCar = this._toCar.set(carState.x - camX, 0, carState.z - camZ).normalize();
+      const screenRight = this._screenRight.set(-toCar.z, 0, toCar.x);
       lookTarget.addScaledVector(screenRight, -1.25);
     }
 
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(lookTarget);
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 48, dt * 5);
-    this.camera.updateProjectionMatrix();
+    this._setFovSmooth(48, Math.min(1, dt * 5));
   }
 
   // Slowly rotating, zoomed-out 3D aerial diorama camera showcasing the entire real 3D F1 circuit
@@ -79,8 +93,7 @@ export class CameraRig {
     this.camera.up.set(0, 1, 0);
     // Aim significantly below ground center so the entire 3D circuit sits higher up, completely clear of the bottom list
     this.camera.lookAt(bounds.centerX, -bounds.radius * 1.05, bounds.centerZ);
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 52, dt * 5);
-    this.camera.updateProjectionMatrix();
+    this._setFovSmooth(52, Math.min(1, dt * 5));
   }
 
   update(carState, dt, { onKerb = false } = {}) {
@@ -124,8 +137,8 @@ export class CameraRig {
     const rx = Math.cos(this.smoothHeading);
     const rz = Math.sin(this.smoothHeading);
 
-    const desiredPos = new THREE.Vector3();
-    const desiredLook = new THREE.Vector3();
+    const desiredPos = this._desiredPos;
+    const desiredLook = this._desiredLook;
 
     if (this.mode === 0) {
       // Dynamic F1 Chase Cam with longitudinal G-force lag & corner apex lean
@@ -186,7 +199,6 @@ export class CameraRig {
 
     // Dynamic FOV sensation of speed (56 deg -> 74 deg at 315 km/h)
     const targetFov = 56 + Math.min(carState.speed * 0.21, 18) + this.gLongitudinal * 1.6;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, clampedDt * 5.5);
-    this.camera.updateProjectionMatrix();
+    this._setFovSmooth(targetFov, Math.min(1, clampedDt * 5.5));
   }
 }

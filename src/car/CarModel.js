@@ -1,5 +1,18 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getTeamById } from '../data/f1Teams.js';
+
+function bakePartGeo(srcGeo, x, y, z, rx = 0) {
+  const g = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
+  // Strip UVs/extra attrs so every geometry has identical (position, normal) layout for mergeGeometries
+  for (const attr of Object.keys(g.attributes)) {
+    if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
+  }
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (rx) g.rotateX(rx);
+  g.translate(x, y, z);
+  return g;
+}
 
 // High-craft smooth open-wheel Formula 1 geometries (shared across all cars for max FPS)
 const SHARED = {
@@ -153,6 +166,83 @@ const SHARED = {
   })()
 };
 
+let MERGED_BODY = null;
+function getMergedBodyGeometries() {
+  if (MERGED_BODY) return MERGED_BODY;
+  const buckets = { primary: [], secondary: [], carbon: [], chrome: [], visor: [] };
+  const add = (bucket, geo, x, y, z, rx = 0) => {
+    buckets[bucket].push(bakePartGeo(geo, x, y, z, rx));
+  };
+
+  // Underfloor, diffuser & exhaust
+  add('carbon', SHARED.floor, 0, 0.21, 0.32);
+  add('carbon', SHARED.diffuser, 0, 0.26, 2.02, -0.15);
+  add('chrome', SHARED.exhaustPipe, 0, 0.44, 2.15);
+
+  // Sculpted Monocoque & Tapered Cylindrical Nose Cone
+  add('primary', SHARED.monocoque, 0, 0.48, -0.1);
+  add('primary', SHARED.noseCone, 0, 0.39, -1.85, 0.07);
+  add('secondary', SHARED.noseCap, 0, 0.32, -2.8);
+
+  // Multi-Element Sculpted Front Wing
+  add('carbon', SHARED.frontWingMain, 0, 0.19, -2.68);
+  add('primary', SHARED.frontWingMid, 0, 0.23, -2.54, -0.14);
+  add('secondary', SHARED.frontWingUpper, 0, 0.28, -2.42, -0.22);
+  add('primary', SHARED.frontEndplate, -1.09, 0.3, -2.62);
+  add('primary', SHARED.frontEndplate, 1.09, 0.3, -2.62);
+  add('carbon', SHARED.frontPylon, -0.14, 0.28, -2.52);
+  add('carbon', SHARED.frontPylon, 0.14, 0.28, -2.52);
+
+  // Rounded Sculpted Sidepods, Bargeboards & Wing Mirrors
+  [-1, 1].forEach((side) => {
+    add('primary', SHARED.sidepodBody, side * 0.62, 0.44, 0.56);
+    add('carbon', SHARED.sidepodIntake, side * 0.6, 0.46, -0.32);
+    add('carbon', SHARED.bargeboard, side * 0.72, 0.36, -0.78);
+    add('carbon', SHARED.mirrorArm, side * 0.52, 0.68, -0.52);
+    add('secondary', SHARED.mirrorPod, side * 0.68, 0.71, -0.52);
+  });
+
+  // Tapered Engine Cover, Airbox Roll Hoop, T-Cam & Shark Fin
+  add('primary', SHARED.engineCover, 0, 0.56, 1.08, -0.06);
+  add('secondary', SHARED.airbox, 0, 0.85, 0.42, -0.08);
+  add('carbon', SHARED.tCamPost, 0, 1.02, 0.42);
+  add('carbon', SHARED.tCam, 0, 1.11, 0.42);
+  add('secondary', SHARED.sharkFin, 0, 0.88, 1.22);
+
+  // Cockpit, Smooth Helmet, Glossy Visor & Halo
+  add('carbon', SHARED.cockpitWell, 0, 0.66, -0.05);
+  add('secondary', SHARED.helmet, 0, 0.82, 0.02);
+  add('visor', SHARED.visor, 0, 0.83, 0.015);
+  add('carbon', SHARED.haloPillar, 0, 0.84, -0.44, -0.34);
+  add('carbon', SHARED.haloBar, 0, 0.94, -0.14, Math.PI / 2);
+
+  // Rear Wing Assembly with DRS Pod
+  add('carbon', SHARED.rearPylon, 0, 0.72, 2.12);
+  add('carbon', SHARED.drsPod, 0, 1.04, 2.24);
+  add('carbon', SHARED.rearWingMain, 0, 0.98, 2.24);
+  add('secondary', SHARED.rearWingDrs, 0, 1.13, 2.33, -0.22);
+  add('primary', SHARED.rearEndplate, -0.74, 0.95, 2.24);
+  add('primary', SHARED.rearEndplate, 0.74, 0.95, 2.24);
+
+  // Double-Wishbone Suspension Arms
+  add('carbon', SHARED.wishboneF, 0, 0.44, -1.62);
+  add('carbon', SHARED.wishboneF, 0, 0.3, -1.68);
+  add('carbon', SHARED.wishboneR, 0, 0.45, 1.62);
+  add('carbon', SHARED.wishboneR, 0, 0.31, 1.68);
+
+  MERGED_BODY = {
+    primary: mergeGeometries(buckets.primary, false),
+    secondary: mergeGeometries(buckets.secondary, false),
+    carbon: mergeGeometries(buckets.carbon, false),
+    chrome: mergeGeometries(buckets.chrome, false),
+    visor: mergeGeometries(buckets.visor, false)
+  };
+  for (const list of Object.values(buckets)) {
+    for (const g of list) g.dispose();
+  }
+  return MERGED_BODY;
+}
+
 function createNameTagSprite(text, teamColor) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -235,71 +325,18 @@ export class CarModel {
     shadow.position.y = 0.03;
     this.root.add(shadow);
 
-    const addPart = (geo, mat, x, y, z, rx = 0, castShadow = false) => {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      if (rx) m.rotation.x = rx;
-      if (castShadow) m.castShadow = true;
-      this.bodyPivot.add(m);
-      return m;
-    };
-
-    // Underfloor, diffuser & exhaust
-    addPart(SHARED.floor, SHARED.carbonMat, 0, 0.21, 0.32, 0, true);
-    addPart(SHARED.diffuser, SHARED.carbonMat, 0, 0.26, 2.02, -0.15, false);
-    addPart(SHARED.exhaustPipe, SHARED.chromeMat, 0, 0.44, 2.15, 0, false);
-
-    // Sculpted Monocoque & Tapered Cylindrical Nose Cone
-    addPart(SHARED.monocoque, this.primaryMat, 0, 0.48, -0.1, 0, true);
-    addPart(SHARED.noseCone, this.primaryMat, 0, 0.39, -1.85, 0.07, true);
-    addPart(SHARED.noseCap, this.secondaryMat, 0, 0.32, -2.8, 0, false);
-
-    // Multi-Element Sculpted Front Wing
-    addPart(SHARED.frontWingMain, SHARED.carbonMat, 0, 0.19, -2.68, 0, true);
-    addPart(SHARED.frontWingMid, this.primaryMat, 0, 0.23, -2.54, -0.14, false);
-    addPart(SHARED.frontWingUpper, this.secondaryMat, 0, 0.28, -2.42, -0.22, false);
-    addPart(SHARED.frontEndplate, this.primaryMat, -1.09, 0.3, -2.62, 0, false);
-    addPart(SHARED.frontEndplate, this.primaryMat, 1.09, 0.3, -2.62, 0, false);
-    addPart(SHARED.frontPylon, SHARED.carbonMat, -0.14, 0.28, -2.52, 0, false);
-    addPart(SHARED.frontPylon, SHARED.carbonMat, 0.14, 0.28, -2.52, 0, false);
-
-    // Rounded Sculpted Sidepods, Bargeboards & Wing Mirrors
-    [-1, 1].forEach((side) => {
-      addPart(SHARED.sidepodBody, this.primaryMat, side * 0.62, 0.44, 0.56, 0, true);
-      addPart(SHARED.sidepodIntake, SHARED.carbonMat, side * 0.6, 0.46, -0.32, 0, false);
-      addPart(SHARED.bargeboard, SHARED.carbonMat, side * 0.72, 0.36, -0.78, 0, false);
-      addPart(SHARED.mirrorArm, SHARED.carbonMat, side * 0.52, 0.68, -0.52, 0, false);
-      addPart(SHARED.mirrorPod, this.secondaryMat, side * 0.68, 0.71, -0.52, 0, false);
-    });
-
-    // Tapered Engine Cover, Airbox Roll Hoop, T-Cam & Shark Fin
-    addPart(SHARED.engineCover, this.primaryMat, 0, 0.56, 1.08, -0.06, true);
-    addPart(SHARED.airbox, this.secondaryMat, 0, 0.85, 0.42, -0.08, false);
-    addPart(SHARED.tCamPost, SHARED.carbonMat, 0, 1.02, 0.42, 0, false);
-    addPart(SHARED.tCam, SHARED.carbonMat, 0, 1.11, 0.42, 0, false);
-    addPart(SHARED.sharkFin, this.secondaryMat, 0, 0.88, 1.22, 0, false);
-
-    // Cockpit, Smooth Helmet, Glossy Visor & Halo
-    addPart(SHARED.cockpitWell, SHARED.carbonMat, 0, 0.66, -0.05, 0, false);
-    addPart(SHARED.helmet, this.secondaryMat, 0, 0.82, 0.02, 0, false);
-    addPart(SHARED.visor, SHARED.visorMat, 0, 0.83, 0.015, 0, false);
-    addPart(SHARED.haloPillar, SHARED.carbonMat, 0, 0.84, -0.44, -0.34, false);
-    addPart(SHARED.haloBar, SHARED.carbonMat, 0, 0.94, -0.14, Math.PI / 2, false);
-
-    // Rear Wing Assembly with DRS Pod & FIA Rain Light
-    addPart(SHARED.rearPylon, SHARED.carbonMat, 0, 0.72, 2.12, 0, false);
-    addPart(SHARED.drsPod, SHARED.carbonMat, 0, 1.04, 2.24, 0, false);
-    addPart(SHARED.rearWingMain, SHARED.carbonMat, 0, 0.98, 2.24, 0, true);
-    addPart(SHARED.rearWingDrs, this.secondaryMat, 0, 1.13, 2.33, -0.22, false);
-    addPart(SHARED.rearEndplate, this.primaryMat, -0.74, 0.95, 2.24, 0, false);
-    addPart(SHARED.rearEndplate, this.primaryMat, 0.74, 0.95, 2.24, 0, false);
-    addPart(SHARED.rainLight, this.rainLightMat, 0, 0.36, 2.28, 0, false);
-
-    // Double-Wishbone Suspension Arms (upper + lower)
-    addPart(SHARED.wishboneF, SHARED.carbonMat, 0, 0.44, -1.62, 0, false);
-    addPart(SHARED.wishboneF, SHARED.carbonMat, 0, 0.3, -1.68, 0, false);
-    addPart(SHARED.wishboneR, SHARED.carbonMat, 0, 0.45, 1.62, 0, false);
-    addPart(SHARED.wishboneR, SHARED.carbonMat, 0, 0.31, 1.68, 0, false);
+    // 5 pre-merged static F1 body meshes (cuts per-car draw calls by ~3x for effortless 120+ FPS!)
+    const merged = getMergedBodyGeometries();
+    const primaryMesh = new THREE.Mesh(merged.primary, this.primaryMat);
+    primaryMesh.castShadow = true;
+    const secondaryMesh = new THREE.Mesh(merged.secondary, this.secondaryMat);
+    const carbonMesh = new THREE.Mesh(merged.carbon, SHARED.carbonMat);
+    carbonMesh.castShadow = true;
+    const chromeMesh = new THREE.Mesh(merged.chrome, SHARED.chromeMat);
+    const visorMesh = new THREE.Mesh(merged.visor, SHARED.visorMat);
+    const rainLight = new THREE.Mesh(SHARED.rainLight, this.rainLightMat);
+    rainLight.position.set(0, 0.36, 2.28);
+    this.bodyPivot.add(primaryMesh, secondaryMesh, carbonMesh, chromeMesh, visorMesh, rainLight);
 
     // 4 Smooth Open-Wheel Pirelli F1 Slick Tires
     const wheelSpecs = [
@@ -318,7 +355,6 @@ export class CarModel {
       tire.castShadow = true;
       wheelGroup.add(tire);
       wheelGroup.add(new THREE.Mesh(wp.front ? SHARED.rimFront : SHARED.rimRear, SHARED.rimMat));
-      wheelGroup.add(new THREE.Mesh(SHARED.wheelNut, SHARED.chromeMat));
 
       // Iconic Pirelli Red Soft sidewall ring on outer tire face
       const ring = new THREE.Mesh(

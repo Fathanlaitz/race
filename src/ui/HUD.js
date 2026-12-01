@@ -125,6 +125,17 @@ export class HUD {
     this.mapBounds = null;
     this.mapPoints = [];
     this._lastLbHtml = '';
+    this._lastFinishHtml = '';
+    this._lastPodiumKey = '';
+    this._lastSpeed = -1;
+    this._lastGear = '';
+    this._lastRpm = -1;
+    this._lastLitCount = -1;
+    this._lastThr = null;
+    this._lastBrk = null;
+    this._lastLapText = '';
+    this._lastRaceTimeText = '';
+    this._lastLapTimeText = '';
 
     this.toastTimeout = null;
     this.crashFlashTimeout = null;
@@ -545,6 +556,8 @@ export class HUD {
   showFinish({ position, circuitName, players, myId, teamColor, totalTimeSec = 0, bestLapSec = null }) {
     const isWin = position === 1;
     const isPodium = position <= 3;
+    this._lastFinishHtml = '';
+    this._lastPodiumKey = '';
     this.finishScreen.classList.remove('hidden');
 
     this.finishCard.classList.remove('is-win', 'is-lose');
@@ -604,21 +617,25 @@ export class HUD {
   renderFinishList(players, myId) {
     const sorted = this._sortStandings(players);
 
-    for (let i = 0; i < 3; i++) {
-      const slot = this.podiumEls[i];
-      const p = sorted[i];
-      if (!slot) continue;
-      if (p) {
-        const team = getTeamById(p.teamId);
-        slot.driver.textContent = `${p.name}${p.id === myId ? ' (You)' : ''}`;
-        slot.time.textContent = p.finished && p.finishTime != null
-          ? `${team.short} • ${this.formatTime(p.finishTime)}`
-          : `${team.short} • RACING (L${p.lap})`;
-        slot.stripe.style.background = team.primary;
-      } else {
-        slot.driver.textContent = '—';
-        slot.time.textContent = 'NO DRIVER';
-        slot.stripe.style.background = '#333945';
+    const podiumKey = sorted.slice(0, 3).map((p) => `${p.id}:${p.finished}:${p.finishTime}:${p.lap}:${p.teamId}`).join('|');
+    if (podiumKey !== this._lastPodiumKey) {
+      this._lastPodiumKey = podiumKey;
+      for (let i = 0; i < 3; i++) {
+        const slot = this.podiumEls[i];
+        const p = sorted[i];
+        if (!slot) continue;
+        if (p) {
+          const team = getTeamById(p.teamId);
+          slot.driver.textContent = `${p.name}${p.id === myId ? ' (You)' : ''}`;
+          slot.time.textContent = p.finished && p.finishTime != null
+            ? `${team.short} • ${this.formatTime(p.finishTime)}`
+            : `${team.short} • RACING (L${p.lap})`;
+          slot.stripe.style.background = team.primary;
+        } else {
+          slot.driver.textContent = '—';
+          slot.time.textContent = 'NO DRIVER';
+          slot.stripe.style.background = '#333945';
+        }
       }
     }
 
@@ -643,7 +660,7 @@ export class HUD {
         }
       }
       html += `
-        <div class="lobby-player-row ${isMe ? 'me' : ''}" style="animation-delay:${Math.min(idx * 0.06, 0.4)}s">
+        <div class="lobby-player-row ${isMe ? 'me' : ''}">
           <div class="lobby-player-left">
             <span class="rank-pill ${rankClass}">P${idx + 1}</span>
             <span class="lb-dot" style="background:${team.primary}"></span>
@@ -655,7 +672,10 @@ export class HUD {
         </div>
       `;
     });
-    this.finishResultsEl.innerHTML = html;
+    if (html !== this._lastFinishHtml) {
+      this._lastFinishHtml = html;
+      this.finishResultsEl.innerHTML = html;
+    }
   }
 
   updateLobby({ roomCode, players, myId, hostId, isReady, isOnline, totalLaps, onKick }) {
@@ -702,7 +722,7 @@ export class HUD {
           ${pIsHost ? '<span class="host-tag">HOST</span>' : ''}
         </div>
         <div class="dock-row-right">
-          <span class="ready-pill ${p.ready ? 'ready' : ''}">${pIsHost && !p.ready ? 'HOST' : (p.ready ? 'READY' : 'WAITING')}</span>
+          <span class="ready-pill ${p.ready ? 'ready' : ''}">${p.ready ? 'READY' : 'WAITING'}</span>
         </div>
       `;
 
@@ -847,7 +867,10 @@ export class HUD {
 
   update({ speedKmh, forwardSpeed, throttleOn, brakeOn, lap, totalLaps, raceTimeSec, lapTimeSec }) {
     const speedRounded = Math.round(speedKmh);
-    this.speedEl.textContent = speedRounded;
+    if (speedRounded !== this._lastSpeed) {
+      this._lastSpeed = speedRounded;
+      this.speedEl.textContent = speedRounded;
+    }
 
     let gearLabel = 'N';
     let rpmRatio = 0.05;
@@ -871,27 +894,53 @@ export class HUD {
       rpmRatio = 0.45;
     }
 
-    const rpm = Math.round(4000 + rpmRatio * 8500);
-    this.gearEl.textContent = gearLabel;
-    this.rpmEl.textContent = rpm.toLocaleString('en-US');
+    const rpm = Math.round((4000 + rpmRatio * 8500) / 50) * 50;
+    if (gearLabel !== this._lastGear) {
+      this._lastGear = gearLabel;
+      this.gearEl.textContent = gearLabel;
+    }
+    if (rpm !== this._lastRpm) {
+      this._lastRpm = rpm;
+      this.rpmEl.textContent = rpm.toLocaleString('en-US');
+    }
 
     const litCount = Math.round(rpmRatio * 15);
-    for (let i = 0; i < 15; i++) {
-      const led = this.rpmLeds[i];
-      led.className = 'rpm-led';
-      if (i < litCount) {
-        if (i < 5) led.classList.add('on-green');
-        else if (i < 10) led.classList.add('on-red');
-        else led.classList.add('on-blue');
+    if (litCount !== this._lastLitCount) {
+      this._lastLitCount = litCount;
+      for (let i = 0; i < 15; i++) {
+        const led = this.rpmLeds[i];
+        if (i < litCount) {
+          led.className = i < 5 ? 'rpm-led on-green' : i < 10 ? 'rpm-led on-red' : 'rpm-led on-blue';
+        } else {
+          led.className = 'rpm-led';
+        }
       }
     }
 
-    this.throttleBarEl.style.height = throttleOn ? '100%' : '0%';
-    this.brakeBarEl.style.height = brakeOn ? '100%' : '0%';
+    if (throttleOn !== this._lastThr) {
+      this._lastThr = throttleOn;
+      this.throttleBarEl.style.height = throttleOn ? '100%' : '0%';
+    }
+    if (brakeOn !== this._lastBrk) {
+      this._lastBrk = brakeOn;
+      this.brakeBarEl.style.height = brakeOn ? '100%' : '0%';
+    }
 
-    this.lapEl.textContent = Math.min(lap, totalLaps);
-    this.totalLapsEl.textContent = totalLaps;
-    this.raceTimeEl.textContent = this.formatTime(raceTimeSec);
-    this.lapTimeEl.textContent = this.formatTime(lapTimeSec);
+    const lapStr = `${Math.min(lap, totalLaps)}/${totalLaps}`;
+    if (lapStr !== this._lastLapText) {
+      this._lastLapText = lapStr;
+      this.lapEl.textContent = Math.min(lap, totalLaps);
+      this.totalLapsEl.textContent = totalLaps;
+    }
+    const raceStr = this.formatTime(raceTimeSec);
+    if (raceStr !== this._lastRaceTimeText) {
+      this._lastRaceTimeText = raceStr;
+      this.raceTimeEl.textContent = raceStr;
+    }
+    const lapTimeStr = this.formatTime(lapTimeSec);
+    if (lapTimeStr !== this._lastLapTimeText) {
+      this._lastLapTimeText = lapTimeStr;
+      this.lapTimeEl.textContent = lapTimeStr;
+    }
   }
 }

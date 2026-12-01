@@ -752,7 +752,7 @@ canvas {
 .podium-slot.p1 .podium-rank { color: #f59e0b; font-size: 1.5rem; margin-top: 16px; }
 
 .finish-results-list .lobby-player-row {
-  animation: rowSlideIn 0.28s ease-out both;
+  transition: background 0.15s ease;
 }
 
 .rank-pill {
