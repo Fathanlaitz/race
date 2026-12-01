@@ -39,7 +39,9 @@ export class HUD {
     this.votePreviewTurns = document.getElementById('vote-preview-turns');
     this.votePreviewLaps = document.getElementById('vote-preview-laps');
     this.voteWinnerBanner = document.getElementById('vote-winner-banner');
+    this.voteWinnerBadge = document.getElementById('vote-winner-badge');
     this.voteWinnerTitle = document.getElementById('vote-winner-title');
+    this.voteWinnerSub = document.getElementById('vote-winner-sub');
 
     // Intro & 2s Loading Screen
     this.introSplash = document.getElementById('intro-splash');
@@ -50,16 +52,21 @@ export class HUD {
     // Entry error banner
     this.joinErrorEl = document.getElementById('join-error');
 
-    // Finish screen + Top-3 Podium + Win/Lose FX Canvas
+    // Finish screen + Top-3 Festive Podium + Fireworks & Confetti FX Canvas
     this.finishCard = document.getElementById('finish-card');
     this.finishStatusPill = document.getElementById('finish-status-pill');
     this.finishHeadlineEl = document.getElementById('finish-headline');
     this.finishCircuitEl = document.getElementById('finish-circuit-name');
+    this.finishStatPosEl = document.getElementById('finish-stat-pos');
+    this.finishStatTimeEl = document.getElementById('finish-stat-time');
+    this.finishStatBestLapEl = document.getElementById('finish-stat-bestlap');
     this.finishResultsEl = document.getElementById('finish-results-list');
     this.finishFxCanvas = document.getElementById('finish-fx-canvas');
     this.finishFxCtx = this.finishFxCanvas.getContext('2d');
     this.finishFxRaf = null;
     this.confetti = [];
+    this.fireworks = [];
+    this.lastMyRank = null;
     this.podiumEls = [1, 2, 3].map((rank) => ({
       driver: document.getElementById(`pod-${rank}-driver`),
       time: document.getElementById(`pod-${rank}-time`),
@@ -186,9 +193,40 @@ export class HUD {
     }
   }
 
-  showVoteWinner(circuitName) {
+  clearVoteRouletteStyles() {
+    for (const [, btn] of this.voteTileMap.entries()) {
+      btn.classList.remove('tie-candidate', 'roulette-active', 'vote-winner-tile');
+    }
+    this.voteWinnerBanner.classList.remove('is-roulette', 'is-locked');
+  }
+
+  setVoteRouletteFrame({ candidates = [], activeId, badgeText = 'VOTE TIED • RANDOM PICK', titleText, subText = 'SPINNING RANDOM CIRCUIT...' }) {
+    const candSet = new Set(candidates);
+    for (const [cid, btn] of this.voteTileMap.entries()) {
+      btn.classList.toggle('tie-candidate', candSet.has(cid));
+      btn.classList.toggle('roulette-active', cid === activeId);
+      btn.classList.remove('vote-winner-tile');
+    }
+    this.voteWinnerBanner.classList.remove('hidden', 'is-locked');
+    this.voteWinnerBanner.classList.add('is-roulette');
+    if (this.voteWinnerBadge) this.voteWinnerBadge.textContent = badgeText;
+    this.voteWinnerTitle.textContent = titleText;
+    if (this.voteWinnerSub) this.voteWinnerSub.textContent = subText;
+  }
+
+  showVoteWinner(circuitName, { badgeText = 'CIRCUIT LOCKED', subText = 'PREPARING STARTING GRID...', winnerId = null } = {}) {
+    for (const [cid, btn] of this.voteTileMap.entries()) {
+      btn.classList.remove('roulette-active');
+      if (winnerId) {
+        btn.classList.toggle('vote-winner-tile', cid === winnerId);
+      }
+    }
+    this.voteWinnerBanner.classList.remove('hidden', 'is-roulette');
+    void this.voteWinnerBanner.offsetWidth;
+    this.voteWinnerBanner.classList.add('is-locked');
+    if (this.voteWinnerBadge) this.voteWinnerBadge.textContent = badgeText;
     this.voteWinnerTitle.textContent = circuitName;
-    this.voteWinnerBanner.classList.remove('hidden');
+    if (this.voteWinnerSub) this.voteWinnerSub.textContent = subText;
   }
 
   updateCarPreviewBadge(teamId) {
@@ -336,40 +374,83 @@ export class HUD {
       this.finishFxRaf = null;
     }
     this.confetti = [];
+    this.fireworks = [];
     if (this.finishFxCtx && this.finishFxCanvas) {
       this.finishFxCtx.clearRect(0, 0, this.finishFxCanvas.width, this.finishFxCanvas.height);
     }
   }
 
-  _startFinishCanvasFx(isWin, teamColor) {
+  _spawnFireworkBurst(x, y, palette) {
+    const colorA = palette[Math.floor(Math.random() * palette.length)];
+    const colorB = palette[Math.floor(Math.random() * palette.length)];
+    const count = 26;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
+      const spd = 2.6 + Math.random() * 4.4;
+      this.fireworks.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 0.8,
+        size: 3.5 + Math.random() * 3.5,
+        life: 0,
+        maxLife: 38 + Math.random() * 24,
+        color: i % 2 === 0 ? colorA : colorB
+      });
+    }
+  }
+
+  _startFinishCanvasFx(position, teamColor) {
     this.stopFinishAnimation();
     const canvas = this.finishFxCanvas;
     const ctx = this.finishFxCtx;
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
-    const winPalette = [teamColor || '#dc2626', '#f59e0b', '#ffffff', '#22c55e', '#38bdf8'];
-    const losePalette = ['#dc2626', '#475569', '#1e293b'];
-    const palette = isWin ? winPalette : losePalette;
-    const count = isWin ? 95 : 42;
+    const isPodium = position <= 3;
+    const isWin = position === 1;
+    const palette = isPodium
+      ? [teamColor || '#dc2626', '#f59e0b', '#ffffff', '#22c55e', '#38bdf8', '#f43f5e']
+      : [teamColor || '#dc2626', '#f59e0b', '#ffffff', '#94a3b8'];
+    const count = isWin ? 140 : isPodium ? 105 : 65;
 
     this.confetti = [];
+    this.fireworks = [];
     for (let i = 0; i < count; i++) {
       this.confetti.push({
         x: Math.random() * canvas.width,
         y: Math.random() * -canvas.height,
-        w: isWin ? (7 + Math.random() * 8) : (4 + Math.random() * 4),
-        h: isWin ? (10 + Math.random() * 10) : (18 + Math.random() * 24),
-        vy: isWin ? (2.2 + Math.random() * 3.8) : (4.5 + Math.random() * 3.5),
-        vx: isWin ? ((Math.random() - 0.5) * 2.4) : -0.6,
+        w: 6 + Math.random() * 9,
+        h: 9 + Math.random() * 12,
+        vy: 2.2 + Math.random() * 3.8,
+        vx: (Math.random() - 0.5) * 2.6,
         rot: Math.random() * Math.PI * 2,
-        vrot: isWin ? ((Math.random() - 0.5) * 0.16) : 0,
+        vrot: (Math.random() - 0.5) * 0.2,
         color: palette[i % palette.length]
       });
     }
 
+    // Immediate opening fireworks salvo on the sides of the podium!
+    this._spawnFireworkBurst(canvas.width * 0.18, canvas.height * 0.28, palette);
+    this._spawnFireworkBurst(canvas.width * 0.82, canvas.height * 0.28, palette);
+    if (isWin) {
+      this._spawnFireworkBurst(canvas.width * 0.5, canvas.height * 0.16, palette);
+    }
+
+    let frame = 0;
+    const burstEvery = isWin ? 34 : isPodium ? 48 : 72;
+
     const tick = () => {
+      frame++;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (frame % burstEvery === 0) {
+        const side = Math.random() > 0.5 ? (0.08 + Math.random() * 0.22) : (0.7 + Math.random() * 0.22);
+        const by = 0.14 + Math.random() * 0.34;
+        this._spawnFireworkBurst(canvas.width * side, canvas.height * by, palette);
+      }
+
+      // Draw confetti & streamers
       for (const p of this.confetti) {
         p.x += p.vx;
         p.y += p.vy;
@@ -385,6 +466,27 @@ export class HUD {
         ctx.fillRect(-p.w * 0.5, -p.h * 0.5, p.w, p.h);
         ctx.restore();
       }
+
+      // Draw crisp geometric fireworks bursts
+      for (let i = this.fireworks.length - 1; i >= 0; i--) {
+        const fw = this.fireworks[i];
+        fw.life++;
+        if (fw.life >= fw.maxLife) {
+          this.fireworks.splice(i, 1);
+          continue;
+        }
+        fw.x += fw.vx;
+        fw.y += fw.vy;
+        fw.vy += 0.09;
+        fw.vx *= 0.975;
+        const alpha = 1 - fw.life / fw.maxLife;
+        const sz = fw.size * (0.4 + alpha * 0.7);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = fw.color;
+        ctx.fillRect(fw.x - sz * 0.5, fw.y - sz * 0.5, sz, sz);
+      }
+      ctx.globalAlpha = 1;
+
       this.finishFxRaf = requestAnimationFrame(tick);
     };
     this.finishFxRaf = requestAnimationFrame(tick);
@@ -412,6 +514,7 @@ export class HUD {
 
   showVoting() {
     this.stopFinishAnimation();
+    this.clearVoteRouletteStyles();
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.add('hidden');
     this.voteScreen.classList.remove('hidden');
@@ -423,6 +526,7 @@ export class HUD {
 
   showGame() {
     this.stopFinishAnimation();
+    this.lastMyRank = null;
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.add('hidden');
     this.voteScreen.classList.add('hidden');
@@ -430,22 +534,35 @@ export class HUD {
     this.hudRoot.classList.remove('hidden');
   }
 
-  showFinish({ position, circuitName, players, myId, teamColor }) {
+  showFinish({ position, circuitName, players, myId, teamColor, totalTimeSec = 0, bestLapSec = null }) {
     const isWin = position === 1;
+    const isPodium = position <= 3;
     this.finishScreen.classList.remove('hidden');
 
     this.finishCard.classList.remove('is-win', 'is-lose');
     void this.finishCard.offsetWidth;
-    this.finishCard.classList.add(isWin ? 'is-win' : 'is-lose');
+    this.finishCard.classList.add(isPodium ? 'is-win' : 'is-lose');
 
-    this.finishStatusPill.textContent = isWin ? 'VICTORY' : 'DEFEAT';
-    this.finishHeadlineEl.textContent = isWin ? 'P1 • GRAND PRIX WINNER!' : `FINISHED P${position}`;
+    this.finishStatusPill.textContent = isWin ? '★ CHAMPION' : isPodium ? `PODIUM P${position}` : 'FINISHED';
+    this.finishHeadlineEl.textContent = isWin
+      ? 'P1 • GRAND PRIX WINNER!'
+      : isPodium
+        ? `P${position} • PODIUM FINISH!`
+        : `CHECKERED FLAG • P${position}`;
     this.finishCircuitEl.textContent = isWin
-      ? `${circuitName} — Champion of the Race!`
-      : `${circuitName} — Push harder next race!`;
+      ? `${circuitName} — Unstoppable Drive!`
+      : isPodium
+        ? `${circuitName} — Champagne on the Podium!`
+        : `${circuitName} — Great Race, Push Again!`;
+
+    if (this.finishStatPosEl) this.finishStatPosEl.textContent = `P${position}`;
+    if (this.finishStatTimeEl) this.finishStatTimeEl.textContent = this.formatTime(totalTimeSec);
+    if (this.finishStatBestLapEl) {
+      this.finishStatBestLapEl.textContent = bestLapSec != null ? this.formatTime(bestLapSec) : '--:--.-';
+    }
 
     this.renderFinishList(players, myId);
-    this._startFinishCanvasFx(isWin, teamColor);
+    this._startFinishCanvasFx(position, teamColor);
   }
 
   setGfxLabel(mode) {
@@ -503,6 +620,11 @@ export class HUD {
       const team = getTeamById(p.teamId);
       const isMe = p.id === myId;
       const safeName = String(p.name).replace(/[<>&"]/g, '');
+      const rankClass = idx === 0 ? 'p1' : idx === 1 ? 'p2' : idx === 2 ? 'p3' : '';
+      let chipHtml = '';
+      if (idx === 0 && p.finished) chipHtml = '<span class="finish-status-chip champ">WINNER</span>';
+      else if (idx < 3 && p.finished) chipHtml = '<span class="finish-status-chip pod">PODIUM</span>';
+
       let statusStr = `RACING • L${p.lap}`;
       if (p.finished && p.finishTime != null) {
         if (idx === 0 || winnerTime == null) {
@@ -513,12 +635,13 @@ export class HUD {
         }
       }
       html += `
-        <div class="lobby-player-row ${isMe ? 'me' : ''}">
+        <div class="lobby-player-row ${isMe ? 'me' : ''}" style="animation-delay:${Math.min(idx * 0.06, 0.4)}s">
           <div class="lobby-player-left">
-            <span class="lb-pos">P${idx + 1}</span>
+            <span class="rank-pill ${rankClass}">P${idx + 1}</span>
             <span class="lb-dot" style="background:${team.primary}"></span>
             <span class="team-tag">${team.short}</span>
             <span>${safeName}${isMe ? ' (You)' : ''}</span>
+            ${chipHtml}
           </div>
           <span class="lb-meta">${statusStr}</span>
         </div>
@@ -668,16 +791,30 @@ export class HUD {
     const sorted = this._sortStandings(players);
     this.lbCountEl.textContent = sorted.length;
 
+    const myNewRank = sorted.findIndex((p) => p.id === myId) + 1;
+    let deltaClass = '';
+    if (myNewRank > 0 && this.lastMyRank != null && sorted.length > 1) {
+      if (myNewRank < this.lastMyRank) {
+        deltaClass = 'delta-up';
+        this.showToast(`▲ OVERTAKE! NOW P${myNewRank}`);
+      } else if (myNewRank > this.lastMyRank) {
+        deltaClass = 'delta-down';
+      }
+    }
+    if (myNewRank > 0) this.lastMyRank = myNewRank;
+
     let html = '';
     sorted.slice(0, 10).forEach((p, idx) => {
       const team = getTeamById(p.teamId);
       const isMe = p.id === myId;
       const safeName = String(p.name).replace(/[<>&"]/g, '');
-      const rightLabel = p.finished ? 'FIN' : `L${p.lap}`;
+      const posClass = idx === 0 ? 'p1' : idx === 1 ? 'p2' : idx === 2 ? 'p3' : '';
+      const rowExtra = idx === 0 && !isMe ? 'p1-row' : '';
+      const rightLabel = p.finished ? '<span class="fin-tag">FIN</span>' : `L${p.lap}`;
       html += `
-        <div class="lb-row ${isMe ? 'me' : ''}">
+        <div class="lb-row ${rowExtra} ${isMe ? `me ${deltaClass}` : ''}">
           <span class="lb-name">
-            <span class="lb-pos">${idx + 1}</span>
+            <span class="lb-pos ${posClass}">${idx + 1}</span>
             <span class="lb-dot" style="background:${team.primary}"></span>
             ${safeName}
           </span>

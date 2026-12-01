@@ -179,16 +179,17 @@
       </div>
     </div>
 
-    <!-- Winner Lock Reveal Banner -->
+    <!-- Winner Lock / Tie-Breaker Random Roulette Banner -->
     <div id="vote-winner-banner" class="vote-winner-banner hidden">
-      <div class="badge">CIRCUIT LOCKED</div>
+      <div class="badge" id="vote-winner-badge">CIRCUIT LOCKED</div>
       <div class="vote-winner-title" id="vote-winner-title">MONZA</div>
+      <div class="vote-winner-sub" id="vote-winner-sub">PREPARING STARTING GRID...</div>
     </div>
 
     <!-- Bottom Tekken/Naruto-Style 24-Stage Voting Grid -->
     <div class="vote-grid-dock anim-hud-up">
       <div class="vote-grid-head">
-        <span>CLICK ANY F1 CIRCUIT TO VOTE (LIVE 3D ROTATING PREVIEW ABOVE)</span>
+        <span>CLICK ANY F1 CIRCUIT TO VOTE • LIVE 3D PREVIEW ABOVE</span>
         <span id="vote-status-count">0 VOTES CAST</span>
       </div>
       <div id="vote-grid" class="vote-grid"></div>
@@ -207,19 +208,36 @@
     <div class="countdown-text" id="countdown-text">GET READY</div>
   </div>
 
-  <!-- 4. Post-Finish Podium (1st, 2nd, 3rd) & Live Race Leaderboard -->
+  <!-- 4. Post-Finish Festive Podium (1st, 2nd, 3rd) & Grand Prix Leaderboard -->
   <div id="finish-screen" class="overlay hidden">
     <canvas id="finish-fx-canvas" class="finish-fx-canvas"></canvas>
     <div id="finish-card" class="menu-card lobby-card finish-card">
+      <div class="finish-checkered-bar"></div>
       <div class="finish-top-row">
-        <span class="badge" id="finish-badge">RACE! • CHECKERED FLAG</span>
-        <span class="finish-status-pill" id="finish-status-pill">VICTORY</span>
+        <span class="badge" id="finish-badge">RACE! • GRAND PRIX RESULTS</span>
+        <span class="finish-status-pill" id="finish-status-pill">CHAMPION</span>
       </div>
-      <h2 class="lobby-title finish-headline" id="finish-headline">P1 • WINNER!</h2>
-      <p class="subtitle" id="finish-circuit-name">Autodromo Nazionale Monza</p>
+      <h2 class="lobby-title finish-headline" id="finish-headline">P1 • GRAND PRIX WINNER!</h2>
+      <p class="subtitle finish-sub" id="finish-circuit-name">Autodromo Nazionale Monza</p>
+
+      <div class="finish-stats-strip">
+        <div class="finish-stat-card pos-stat">
+          <span class="finish-stat-label">POSITION</span>
+          <span class="finish-stat-val" id="finish-stat-pos">P1</span>
+        </div>
+        <div class="finish-stat-card">
+          <span class="finish-stat-label">TOTAL TIME</span>
+          <span class="finish-stat-val" id="finish-stat-time">00:00.0</span>
+        </div>
+        <div class="finish-stat-card bestlap-stat">
+          <span class="finish-stat-label">BEST LAP</span>
+          <span class="finish-stat-val" id="finish-stat-bestlap">--:--.-</span>
+        </div>
+      </div>
 
       <div class="podium-stage" id="podium-stage">
         <div class="podium-slot p2">
+          <div class="podium-medal medal-2">SILVER</div>
           <div class="podium-driver" id="pod-2-driver">—</div>
           <div class="podium-time" id="pod-2-time">WAITING</div>
           <div class="podium-block">
@@ -228,6 +246,7 @@
           </div>
         </div>
         <div class="podium-slot p1">
+          <div class="podium-crown">★ CHAMPION ★</div>
           <div class="podium-driver" id="pod-1-driver">—</div>
           <div class="podium-time" id="pod-1-time">WAITING</div>
           <div class="podium-block">
@@ -236,6 +255,7 @@
           </div>
         </div>
         <div class="podium-slot p3">
+          <div class="podium-medal medal-3">BRONZE</div>
           <div class="podium-driver" id="pod-3-driver">—</div>
           <div class="podium-time" id="pod-3-time">WAITING</div>
           <div class="podium-block">
@@ -246,10 +266,10 @@
       </div>
 
       <div class="lobby-roster-head">
-        <span>FINAL LEADERBOARD</span>
-        <span>TIME / STATUS</span>
+        <span>OFFICIAL CLASSIFICATION</span>
+        <span>TIME / GAP</span>
       </div>
-      <div id="finish-results-list" class="lobby-player-list"></div>
+      <div id="finish-results-list" class="lobby-player-list finish-results-list"></div>
 
       <button id="finish-lobby-btn" class="primary-btn">RETURN TO LOBBY</button>
     </div>
@@ -296,7 +316,11 @@
     <div id="crash-flash" class="crash-flash"></div>
 
     <div id="leaderboard" class="leaderboard anim-hud-in">
-      <div class="lb-title">STANDINGS (<span id="lb-count">1</span>)</div>
+      <div class="lb-header-bar">
+        <span class="lb-live-dot"></span>
+        <span class="lb-title">RACE! • STANDINGS</span>
+        <span class="lb-count-pill" id="lb-count">1</span>
+      </div>
       <div id="lb-list" class="lb-list"></div>
     </div>
 

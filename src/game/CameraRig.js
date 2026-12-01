@@ -64,11 +64,12 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  // Slowly rotating, zoomed-out 3D aerial diorama camera showcasing the entire real 3D F1 circuit during voting!
+  // Slowly rotating, zoomed-out 3D aerial diorama camera showcasing the entire real 3D F1 circuit
+  // framed compactly in the UPPER window cleanly above the bottom voting circuit list!
   updateCircuitPreviewOrbit(bounds, dt) {
     this.circuitOrbitAngle += dt * 0.2;
-    const orbitDist = bounds.radius * 1.68;
-    const altitude = bounds.radius * 1.45;
+    const orbitDist = bounds.radius * 2.42;
+    const altitude = bounds.radius * 2.18;
 
     const camX = bounds.centerX + Math.sin(this.circuitOrbitAngle) * orbitDist;
     const camZ = bounds.centerZ + Math.cos(this.circuitOrbitAngle) * orbitDist;
@@ -76,9 +77,9 @@ export class CameraRig {
     this.camera.position.set(camX, altitude, camZ);
     // Keep camera strictly upright (never overwrite Euler rotation.z after lookAt, which flips +Z views upside-down!)
     this.camera.up.set(0, 1, 0);
-    // Aim slightly below ground center so the entire circuit frames cleanly above the bottom voting dock
-    this.camera.lookAt(bounds.centerX, -bounds.radius * 0.25, bounds.centerZ);
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 50, dt * 5);
+    // Aim significantly below ground center so the entire 3D circuit sits higher up, completely clear of the bottom list
+    this.camera.lookAt(bounds.centerX, -bounds.radius * 1.05, bounds.centerZ);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 52, dt * 5);
     this.camera.updateProjectionMatrix();
   }
 

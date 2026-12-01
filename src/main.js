@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { F1_TEAMS, getTeamById } from './data/f1Teams.js';
-import { F1_CIRCUITS } from './data/f1Circuits.js';
+import { F1_CIRCUITS, getCircuitById } from './data/f1Circuits.js';
 import { SunsetEnvironment } from './world/SunsetEnvironment.js';
 import { CircuitTrack } from './world/CircuitTrack.js';
 import { CarModel } from './car/CarModel.js';
@@ -19,30 +19,30 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 1900);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const motionBlur = new SpeedMotionBlur(renderer);
 
-// Graphics Preset: 'perf' (low-end laptops) | 'balanced' (default) | 'high'
+// Graphics Preset: 'perf' (low-end laptops) | 'balanced' (crisp default) | 'high' (ultra sharp)
 let gfxMode = 'balanced';
 function applyGfxMode(mode) {
   gfxMode = mode;
   if (mode === 'perf') {
-    renderer.setPixelRatio(0.85);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
     renderer.shadowMap.enabled = false;
     environment.setShadowQuality('perf');
     motionBlur.setEnabled(false);
   } else if (mode === 'high') {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     environment.setShadowQuality('high');
     motionBlur.setEnabled(true);
   } else {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     environment.setShadowQuality('balanced');
@@ -149,6 +149,7 @@ let voteRevealTimer = null;
 let currentLap = 1;
 let raceTimeSec = 0;
 let lapTimeSec = 0;
+let bestLapTimeSec = null;
 let checkpointMask = 0;
 let lastProgress = 0;
 let raceFinished = false;
@@ -178,7 +179,7 @@ function setAerialViewMode(active) {
   environment.setAerialPreview(active);
   if (active) {
     camera.near = 6.0;
-    camera.far = 15000;
+    camera.far = 20000;
   } else {
     camera.near = 0.35;
     camera.far = 1900;
@@ -194,11 +195,14 @@ function setAerialViewMode(active) {
   }
 }
 
+let voteRouletteTimers = [];
 function clearVoteRevealTimer() {
   if (voteRevealTimer) {
     clearTimeout(voteRevealTimer);
     voteRevealTimer = null;
   }
+  for (const id of voteRouletteTimers) clearTimeout(id);
+  voteRouletteTimers = [];
 }
 
 function previewVoteCircuit(circuitId) {
@@ -286,27 +290,93 @@ function enterVotingScreen(initialVotes = {}, initialTime = 15) {
   sound.playJoinChime();
 }
 
-function handleVoteWinnerAndStart(winnerCircuitId, gridSlot = 0, playersFromHost = null) {
+function handleVoteWinnerAndStart(
+  winnerCircuitId,
+  gridSlot = 0,
+  playersFromHost = null,
+  { isTie = false, tieReason = 'VOTE TIED • RANDOM PICK', tieCandidates = [] } = {}
+) {
   clearVoteRevealTimer();
   soloVoteActive = false;
   phase = 'vote_reveal';
   selectedCircuitId = winnerCircuitId;
-
   setAerialViewMode(true);
-  previewVoteCircuit(winnerCircuitId);
-  hud.initMinimap(track.samples);
-  hud.showVoteWinner(`${track.circuit.country} — ${track.circuit.name}`);
 
-  sound.playTone(660, 0.14);
-  setTimeout(() => sound.playTone(880, 0.26), 140);
+  const lockAndLaunch = (badgeText, subText) => {
+    previewVoteCircuit(winnerCircuitId);
+    hud.initMinimap(track.samples);
+    hud.showVoteWinner(`${track.circuit.country} — ${track.circuit.name}`, {
+      badgeText,
+      subText,
+      winnerId: winnerCircuitId
+    });
+    sound.playRouletteWin();
 
-  voteRevealTimer = setTimeout(() => {
-    voteRevealTimer = null;
-    if (playersFromHost) {
-      syncSnapshot(playersFromHost);
+    voteRevealTimer = setTimeout(() => {
+      voteRevealTimer = null;
+      if (playersFromHost) {
+        syncSnapshot(playersFromHost);
+      }
+      beginRaceCountdown(gridSlot);
+    }, 1450);
+  };
+
+  // Dramatic decelerating random roulette animation whenever votes are TIED (or nobody voted)!
+  const pool = tieCandidates.length >= 2 ? tieCandidates : [];
+  if (isTie && pool.length >= 2) {
+    const winIdx = Math.max(0, pool.indexOf(winnerCircuitId));
+    const totalSteps = 18;
+    // Build step sequence that cycles across all tied candidates and ALWAYS lands cleanly on winnerCircuitId!
+    const sequence = [];
+    for (let s = 0; s < totalSteps - 1; s++) {
+      sequence.push(pool[(winIdx + s + 1) % pool.length]);
     }
-    beginRaceCountdown(gridSlot);
-  }, 1350);
+    if (sequence[sequence.length - 1] === winnerCircuitId) {
+      sequence[sequence.length - 1] = pool[(winIdx + 1) % pool.length];
+    }
+    sequence.push(winnerCircuitId);
+
+    // Accelerating -> dramatically decelerating delays (~2.8s total)
+    const delays = [
+      70, 70, 75, 80, 85, 90, 100, 110, 125,
+      140, 160, 185, 215, 250, 295, 350, 420, 480
+    ];
+
+    let elapsed = 0;
+    sequence.forEach((cid, stepIdx) => {
+      const t = setTimeout(() => {
+        const c = getCircuitById(cid);
+        const progress = stepIdx / (totalSteps - 1);
+        hud.setVoteRouletteFrame({
+          candidates: pool,
+          activeId: cid,
+          badgeText: tieReason || 'VOTE TIED • RANDOM PICK',
+          titleText: `${c.country} — ${c.name}`,
+          subText: `RANDOMIZING TIED MAPS (${pool.length} CANDIDATES)...`
+        });
+        hud.updateVotePreviewInfo(c, totalLaps);
+        sound.playRouletteTick(progress);
+
+        // Update live 3D map preview on the final 4 slow steps for extra drama without frame drops!
+        if (stepIdx >= totalSteps - 4) {
+          previewVoteCircuit(cid);
+        }
+
+        if (stepIdx === totalSteps - 1) {
+          const finT = setTimeout(() => {
+            lockAndLaunch('★ RANDOM WINNER ★', 'SELECTED FROM TIED VOTE • STARTING RACE!');
+          }, 260);
+          voteRouletteTimers.push(finT);
+        }
+      }, elapsed);
+      voteRouletteTimers.push(t);
+      elapsed += delays[stepIdx] || 180;
+    });
+    return;
+  }
+
+  // Clear single winner -> immediate crisp reveal!
+  lockAndLaunch('CIRCUIT LOCKED', 'PREPARING STARTING GRID...');
 }
 
 function beginRaceCountdown(gridSlot = 0) {
@@ -320,6 +390,7 @@ function beginRaceCountdown(gridSlot = 0) {
     currentLap = 1;
     raceTimeSec = 0;
     lapTimeSec = 0;
+    bestLapTimeSec = null;
     checkpointMask = 0;
     raceFinished = false;
     myFinishTime = null;
@@ -478,7 +549,11 @@ const mp = new MultiplayerClient({
     const winnerId = data.winnerCircuitId || data.circuitId || selectedCircuitId;
     const myGrid = data.gridOrder?.find((g) => g.id === mp.playerId);
     const slot = myGrid ? myGrid.slot : 0;
-    handleVoteWinnerAndStart(winnerId, slot, lobbyPlayers);
+    handleVoteWinnerAndStart(winnerId, slot, lobbyPlayers, {
+      isTie: Boolean(data.isTie),
+      tieReason: data.tieReason || 'VOTE TIED • RANDOM PICK',
+      tieCandidates: data.tieCandidates || []
+    });
   },
   onReturnLobby: (data) => {
     clearVoteRevealTimer();
@@ -1004,7 +1079,11 @@ function updateLapProgress(progress, dt) {
   if (progress > 0.7 && progress < 0.9) checkpointMask |= 4;
 
   if (lastProgress > 0.85 && progress < 0.15 && checkpointMask === 7) {
-    const finishedLapTime = hud.formatTime(lapTimeSec);
+    const completedLapSec = lapTimeSec;
+    if (bestLapTimeSec == null || completedLapSec < bestLapTimeSec) {
+      bestLapTimeSec = completedLapSec;
+    }
+    const finishedLapTime = hud.formatTime(completedLapSec);
     lapTimeSec = 0;
     checkpointMask = 0;
 
@@ -1034,7 +1113,7 @@ function updateLapProgress(progress, dt) {
       const myPos = Math.max(1, sorted.findIndex((p) => p.id === getMyId()) + 1);
       const myTeam = getTeamById(selectedTeamId);
 
-      if (myPos === 1) {
+      if (myPos <= 3) {
         sound.playWinFanfare();
       } else {
         sound.playLoseTone();
@@ -1046,7 +1125,9 @@ function updateLapProgress(progress, dt) {
         circuitName: `${track.circuit.country} — ${track.circuit.name}`,
         players: merged,
         myId: getMyId(),
-        teamColor: myTeam.primary
+        teamColor: myTeam.primary,
+        totalTimeSec: myFinishTime,
+        bestLapSec: bestLapTimeSec
       });
     } else {
       currentLap++;
@@ -1107,9 +1188,18 @@ function onSimulationTick(dt) {
       }
       if (remMs <= 0) {
         soloVoteActive = false;
-        const winnerId = currentVotes.local
-          || F1_CIRCUITS[Math.floor(Math.random() * F1_CIRCUITS.length)].id;
-        handleVoteWinnerAndStart(winnerId, 0, null);
+        if (currentVotes.local) {
+          handleVoteWinnerAndStart(currentVotes.local, 0, null);
+        } else {
+          // Solo no-vote -> run exciting random roulette draw!
+          const pool = [...F1_CIRCUITS].sort(() => Math.random() - 0.5).slice(0, 8).map((c) => c.id);
+          const winnerId = pool[Math.floor(Math.random() * pool.length)];
+          handleVoteWinnerAndStart(winnerId, 0, null, {
+            isTie: true,
+            tieReason: 'RANDOM CIRCUIT DRAW',
+            tieCandidates: pool
+          });
+        }
       }
     }
     return;

@@ -472,6 +472,42 @@ export class SoundEngine {
     osc.stop(now + duration + 0.02);
   }
 
+  playRouletteTick(progress01 = 0) {
+    if (!this.initialized || !this.sfxEnabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const freq = 420 + progress01 * 420;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.045);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain);
+    gain.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  playRouletteWin() {
+    if (!this.initialized || !this.sfxEnabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.085;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.24, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (i === 3 ? 0.55 : 0.18));
+      osc.connect(gain);
+      gain.connect(this.sfxBus);
+      osc.start(t);
+      osc.stop(t + (i === 3 ? 0.58 : 0.2));
+    });
+  }
+
   playWinFanfare() {
     if (!this.initialized || !this.sfxEnabled || !this.ctx) return;
     const now = this.ctx.currentTime;

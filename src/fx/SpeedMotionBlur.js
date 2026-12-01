@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 
-// Ultra-lightweight single-pass GPU radial speed motion blur (0.75x render target + 4 taps).
-// Includes proper linear -> sRGB output conversion so brightness stays 100% identical at all speeds!
+// Full-resolution WebGL2 4x MSAA radial speed motion blur (4 taps).
+// Keeps every diagonal track line razor-sharp at 300+ km/h with accurate linear -> sRGB output!
 export class SpeedMotionBlur {
   constructor(renderer) {
     this.renderer = renderer;
     this.enabled = true;
-    this.scale = 0.75;
+    this.scale = 1.0;
 
     const size = new THREE.Vector2();
     renderer.getDrawingBufferSize(size);
+    const msaaSamples = renderer.capabilities.isWebGL2 ? 4 : 0;
 
     this.renderTarget = new THREE.WebGLRenderTarget(
       Math.max(1, Math.floor(size.x * this.scale)),
@@ -18,7 +19,8 @@ export class SpeedMotionBlur {
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
         depthBuffer: true,
-        stencilBuffer: false
+        stencilBuffer: false,
+        samples: msaaSamples
       }
     );
 

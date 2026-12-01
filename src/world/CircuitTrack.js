@@ -6,7 +6,7 @@ const CURB_WIDTH = 1.05;
 const RUNOFF_WIDTH = 2.4;
 const DEFAULT_WALL_OFFSET = ROAD_WIDTH * 0.5 + CURB_WIDTH + RUNOFF_WIDTH; // 14.45m
 const WALL_HEIGHT = 1.7;
-const SAMPLES = 360;
+const SAMPLES = 540;
 
 export class CircuitTrack {
   constructor(scene, initialCircuitId = 'monza') {
@@ -61,7 +61,10 @@ export class CircuitTrack {
     const roadTex = new THREE.CanvasTexture(canvas);
     roadTex.wrapS = THREE.ClampToEdgeWrapping;
     roadTex.wrapT = THREE.RepeatWrapping;
-    roadTex.anisotropy = 4;
+    roadTex.minFilter = THREE.LinearMipmapLinearFilter;
+    roadTex.magFilter = THREE.LinearFilter;
+    roadTex.generateMipmaps = true;
+    roadTex.anisotropy = 8;
 
     const checkCanvas = document.createElement('canvas');
     checkCanvas.width = 256;
@@ -177,7 +180,7 @@ export class CircuitTrack {
   }
 
   _computeAdaptiveOffsets() {
-    const minWindow = 14;
+    const minWindow = 22;
     for (let i = 0; i < SAMPLES; i++) {
       const a = this.samples[i];
       const b = this.samples[(i + 1) % SAMPLES];
@@ -318,7 +321,7 @@ export class CircuitTrack {
         s.x - s.rx * s.halfRoad, y, s.z - s.rz * s.halfRoad,
         s.x + s.rx * s.halfRoad, y, s.z + s.rz * s.halfRoad
       );
-      const v = i * 0.72;
+      const v = i * 0.48;
       roadUvs.push(0, v, 1, v);
       if (i < SAMPLES) {
         const b = i * 2;
@@ -515,8 +518,8 @@ export class CircuitTrack {
 
     const arr = this.racingLineColorAttr.array;
     const vertsPerSeg = 6;
-    const aheadVisible = 46;
-    const fadeStart = 34;
+    const aheadVisible = 68;
+    const fadeStart = 50;
 
     for (let i = 0; i < SAMPLES; i++) {
       // Forward distance in samples ahead of the player (0 .. SAMPLES-1)
@@ -587,7 +590,7 @@ export class CircuitTrack {
     for (let i = 0; i < SAMPLES; i++) {
       const a = this.samples[i];
       const b = this.samples[(i + 1) % SAMPLES];
-      const panelColor = Math.floor(i / 2) % 2 === 0 ? colRed : colWhite;
+      const panelColor = Math.floor(i / 3) % 2 === 0 ? colRed : colWhite;
 
       [-1, 1].forEach((side) => {
         const aOff = (side > 0 ? a.wallRight : a.wallLeft) * side;
@@ -678,7 +681,7 @@ export class CircuitTrack {
     const standSpots = [];
     const pitSpots = [];
 
-    const mainStraightIndices = [SAMPLES - 15, SAMPLES - 9, SAMPLES - 3, 3, 9, 15];
+    const mainStraightIndices = [SAMPLES - 22, SAMPLES - 13, SAMPLES - 4, 4, 13, 22];
     for (const idx of mainStraightIndices) {
       const s = this.samples[idx];
       if (s.y > 0.3) continue;
@@ -696,7 +699,7 @@ export class CircuitTrack {
       }
     }
 
-    for (let i = 24; i < SAMPLES - 22; i += 14) {
+    for (let i = 36; i < SAMPLES - 34; i += 21) {
       const s = this.samples[i];
       if (s.y > 0.5) continue;
 
@@ -798,7 +801,7 @@ export class CircuitTrack {
     // Lush, smooth rounded multi-canopy trees (NOT pointy low-poly cones!) + F1 catch-fence posts
     const treeTrunks = [];
 
-    for (let i = 0; i < SAMPLES; i += 9) {
+    for (let i = 0; i < SAMPLES; i += 14) {
       const s = this.samples[i];
       const hash = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
       const side = hash > 0.5 ? 1 : -1;
@@ -816,7 +819,7 @@ export class CircuitTrack {
 
     // Smooth F1 safety catch-fence poles along barrier tops (1 InstancedMesh draw call)
     const fencePosts = [];
-    for (let i = 0; i < SAMPLES; i += 3) {
+    for (let i = 0; i < SAMPLES; i += 5) {
       const s = this.samples[i];
       fencePosts.push({ x: s.x - s.rx * (s.wallLeft + 0.3), y: s.y, z: s.z - s.rz * (s.wallLeft + 0.3) });
       fencePosts.push({ x: s.x + s.rx * (s.wallRight + 0.3), y: s.y, z: s.z + s.rz * (s.wallRight + 0.3) });
@@ -878,7 +881,7 @@ export class CircuitTrack {
 
   getStartTransform(slotIndex = 0) {
     const row = Math.floor(slotIndex / 2);
-    const sIdx = (SAMPLES - 2 - row * 2 + SAMPLES) % SAMPLES;
+    const sIdx = (SAMPLES - 3 - row * 3 + SAMPLES) % SAMPLES;
     const s = this.samples[sIdx];
     const laneOffset = (slotIndex % 2 === 0 ? -3.4 : 3.4);
     return {
@@ -934,7 +937,7 @@ export class CircuitTrack {
     };
 
     if (hintIndex >= 0 && hintIndex < SAMPLES) {
-      const window = 22;
+      const window = 34;
       for (let off = -window; off <= window; off++) {
         testSegment((hintIndex + off + SAMPLES) % SAMPLES);
       }

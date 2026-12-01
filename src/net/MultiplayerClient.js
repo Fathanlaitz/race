@@ -303,12 +303,26 @@ export class MultiplayerClient {
       }
     }
 
-    // Pick winner (random tie-breaker if tied, or random circuit if nobody voted)
+    // Pick winner; if tied (or 0 votes), broadcast candidate pool so all clients run the random roulette animation!
     let winnerId;
-    if (leaders.length > 0) {
+    let isTie = false;
+    let tieReason = '';
+    let tieCandidates = [];
+
+    if (leaders.length === 1) {
+      winnerId = leaders[0];
+      tieCandidates = [winnerId];
+    } else if (leaders.length > 1) {
+      isTie = true;
+      tieReason = 'VOTE TIED • RANDOM PICK';
+      tieCandidates = [...leaders];
       winnerId = leaders[Math.floor(Math.random() * leaders.length)];
     } else {
-      winnerId = F1_CIRCUITS[Math.floor(Math.random() * F1_CIRCUITS.length)].id;
+      isTie = true;
+      tieReason = 'NO VOTES • RANDOM DRAW';
+      const pool = [...F1_CIRCUITS].sort(() => Math.random() - 0.5).slice(0, 8).map((c) => c.id);
+      tieCandidates = pool;
+      winnerId = pool[Math.floor(Math.random() * pool.length)];
     }
 
     this.room.circuitId = winnerId;
@@ -328,6 +342,9 @@ export class MultiplayerClient {
     const payload = {
       type: 'race_start',
       winnerCircuitId: winnerId,
+      isTie,
+      tieReason,
+      tieCandidates,
       gridOrder,
       ...this._serializeHostRoom()
     };

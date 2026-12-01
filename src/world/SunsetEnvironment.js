@@ -16,23 +16,26 @@ export class SunsetEnvironment {
   }
 
   _setupLights() {
-    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x4c7c44, 0.96);
+    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x4c7c44, 0.88);
     this.scene.add(hemi);
 
-    // Lightweight real-time shadow map (defaults to 512x512 for low-end laptop smoothness;
-    // can switch between PERF / BALANCED / HIGH live via setQuality!)
-    this.sun = new THREE.DirectionalLight(0xfffdf5, 1.52);
+    // Razor-sharp daylight F1 sun shadows with tight frustum around the player car!
+    this.shadowFrustumHalf = 18;
+    this.shadowMapSize = 1024;
+    this.sun = new THREE.DirectionalLight(0xfffdf5, 1.68);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.width = 512;
-    this.sun.shadow.mapSize.height = 512;
-    this.sun.shadow.camera.near = 15;
-    this.sun.shadow.camera.far = 200;
-    const d = 28;
+    this.sun.shadow.mapSize.width = 1024;
+    this.sun.shadow.mapSize.height = 1024;
+    this.sun.shadow.camera.near = 20;
+    this.sun.shadow.camera.far = 185;
+    const d = this.shadowFrustumHalf;
     this.sun.shadow.camera.left = -d;
     this.sun.shadow.camera.right = d;
     this.sun.shadow.camera.top = d;
     this.sun.shadow.camera.bottom = -d;
-    this.sun.shadow.bias = -0.001;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.022;
+    this.sun.shadow.radius = 1;
     this.sun.position.copy(this.sunOffset);
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
@@ -41,17 +44,22 @@ export class SunsetEnvironment {
   setShadowQuality(mode) {
     if (mode === 'perf') {
       this.sun.castShadow = false;
+      this.shadowMapSize = 512;
     } else if (mode === 'high') {
       this.sun.castShadow = true;
-      this.sun.shadow.mapSize.set(1024, 1024);
+      this.shadowMapSize = 2048;
+      this.sun.shadow.mapSize.set(2048, 2048);
+      this.sun.shadow.radius = 1;
       if (this.sun.shadow.map) {
         this.sun.shadow.map.dispose();
         this.sun.shadow.map = null;
       }
     } else {
-      // 'balanced' (default: crisp 512 shadows, super fast on low-end laptops!)
+      // 'balanced' (default: razor-sharp 1024x1024 tight-frustum shadows, smooth on laptops!)
       this.sun.castShadow = true;
-      this.sun.shadow.mapSize.set(512, 512);
+      this.shadowMapSize = 1024;
+      this.sun.shadow.mapSize.set(1024, 1024);
+      this.sun.shadow.radius = 1;
       if (this.sun.shadow.map) {
         this.sun.shadow.map.dispose();
         this.sun.shadow.map = null;
@@ -84,9 +92,10 @@ export class SunsetEnvironment {
     const grassTex = new THREE.CanvasTexture(canvas);
     grassTex.wrapS = THREE.RepeatWrapping;
     grassTex.wrapT = THREE.RepeatWrapping;
-    grassTex.repeat.set(400, 400);
+    grassTex.repeat.set(600, 600);
+    grassTex.anisotropy = 8;
 
-    const groundGeo = new THREE.PlaneGeometry(16000, 16000);
+    const groundGeo = new THREE.PlaneGeometry(24000, 24000);
     const groundMat = new THREE.MeshLambertMaterial({ map: grassTex });
 
     this.ground = new THREE.Mesh(groundGeo, groundMat);
@@ -156,8 +165,8 @@ export class SunsetEnvironment {
     if (this.cloudsMesh) this.cloudsMesh.visible = !active;
     if (this.hillsMesh) this.hillsMesh.visible = !active;
     if (active) {
-      this.scene.fog.near = 6500;
-      this.scene.fog.far = 16000;
+      this.scene.fog.near = 9000;
+      this.scene.fog.far = 22000;
     } else {
       this.scene.fog.near = 560;
       this.scene.fog.far = 1750;
@@ -166,9 +175,11 @@ export class SunsetEnvironment {
 
   update(playerPos) {
     if (!playerPos) return;
-    const px = Math.round(playerPos.x);
-    const py = Math.round(playerPos.y || 0);
-    const pz = Math.round(playerPos.z);
+    // Snap shadow frustum center to exact shadow-map texel grid so sharp shadows never shimmer or crawl!
+    const texelWorld = (this.shadowFrustumHalf * 2) / Math.max(512, this.shadowMapSize);
+    const px = Math.round(playerPos.x / texelWorld) * texelWorld;
+    const py = Math.round((playerPos.y || 0) / texelWorld) * texelWorld;
+    const pz = Math.round(playerPos.z / texelWorld) * texelWorld;
     this.sun.position.set(px + this.sunOffset.x, py + this.sunOffset.y, pz + this.sunOffset.z);
     this.sun.target.position.set(px, py, pz);
     this.sun.target.updateMatrixWorld();
