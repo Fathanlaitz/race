@@ -1,9 +1,11 @@
 import { getTeamById } from '../data/f1Teams.js';
+import { F1_CIRCUITS } from '../data/f1Circuits.js';
 
 export class HUD {
   constructor() {
     this.startScreen = document.getElementById('start-screen');
     this.lobbyScreen = document.getElementById('lobby-screen');
+    this.voteScreen = document.getElementById('vote-screen');
     this.finishScreen = document.getElementById('finish-screen');
     this.hudRoot = document.getElementById('hud');
 
@@ -11,7 +13,7 @@ export class HUD {
     this.previewTeamBar = document.getElementById('preview-team-bar');
     this.previewTeamName = document.getElementById('preview-team-name');
 
-    // Lobby controls & Circuit Preview
+    // Lobby controls
     this.lobbyRoomCodeEl = document.getElementById('lobby-room-code');
     this.lobbyNetTagEl = document.getElementById('lobby-net-tag');
     this.lobbyGfxBtn = document.getElementById('lobby-gfx-btn');
@@ -23,16 +25,21 @@ export class HUD {
     this.lobbyReadyBtn = document.getElementById('lobby-ready-btn');
     this.lobbyStartBtn = document.getElementById('lobby-start-btn');
     this.lobbyWaitNote = document.getElementById('lobby-wait-note');
-    this.circuitSelect = document.getElementById('select-circuit');
     this.lapsSelect = document.getElementById('select-laps');
 
-    this.cpCanvas = document.getElementById('circuit-preview');
-    this.cpCtx = this.cpCanvas.getContext('2d');
-    this.cpCountryEl = document.getElementById('cp-country');
-    this.cpNameEl = document.getElementById('cp-name');
-    this.cpLengthEl = document.getElementById('cp-length');
-    this.cpTurnsEl = document.getElementById('cp-turns');
-    this.cpLapsEl = document.getElementById('cp-laps');
+    // 15s Tekken/Naruto Stage Voting elements
+    this.voteGridEl = document.getElementById('vote-grid');
+    this.voteTimerBox = document.getElementById('vote-timer-box');
+    this.voteTimerNum = document.getElementById('vote-timer-num');
+    this.voteTimerFill = document.getElementById('vote-timer-fill');
+    this.voteStatusCount = document.getElementById('vote-status-count');
+    this.votePreviewCountry = document.getElementById('vote-preview-country');
+    this.votePreviewName = document.getElementById('vote-preview-name');
+    this.votePreviewLength = document.getElementById('vote-preview-length');
+    this.votePreviewTurns = document.getElementById('vote-preview-turns');
+    this.votePreviewLaps = document.getElementById('vote-preview-laps');
+    this.voteWinnerBanner = document.getElementById('vote-winner-banner');
+    this.voteWinnerTitle = document.getElementById('vote-winner-title');
 
     // Intro & 2s Loading Screen
     this.introSplash = document.getElementById('intro-splash');
@@ -109,6 +116,79 @@ export class HUD {
 
     this.toastTimeout = null;
     this.crashFlashTimeout = null;
+    this.voteTileMap = new Map();
+  }
+
+  initVoteGrid(onHover, onVote) {
+    this.voteGridEl.innerHTML = '';
+    this.voteTileMap.clear();
+
+    for (const c of F1_CIRCUITS) {
+      const btn = document.createElement('button');
+      btn.className = 'vote-tile';
+      btn.dataset.circuit = c.id;
+      btn.innerHTML = `
+        <span class="vote-tile-country">${c.country}</span>
+        <span class="vote-tile-name">${c.name}</span>
+        <div class="vote-dots" id="vdots-${c.id}"></div>
+      `;
+      btn.addEventListener('mouseenter', () => onHover?.(c.id));
+      btn.addEventListener('click', () => onVote?.(c.id));
+      this.voteGridEl.appendChild(btn);
+      this.voteTileMap.set(c.id, btn);
+    }
+  }
+
+  updateVotePreviewInfo(circuit, totalLaps) {
+    if (!circuit) return;
+    this.votePreviewCountry.textContent = circuit.country;
+    this.votePreviewName.textContent = circuit.name;
+    this.votePreviewLength.textContent = circuit.lengthKm || '';
+    this.votePreviewTurns.textContent = `${circuit.turns || 14} Turns`;
+    this.votePreviewLaps.textContent = `${totalLaps} ${totalLaps === 1 ? 'Lap' : 'Laps'}`;
+  }
+
+  updateVoteState({ votes, players, myId, timeLeft }) {
+    this.voteTimerNum.textContent = String(Math.max(0, timeLeft));
+    this.voteTimerFill.style.width = `${Math.max(0, Math.min(100, (timeLeft / 15) * 100))}%`;
+    this.voteTimerBox.classList.toggle('urgent', timeLeft <= 5 && timeLeft > 0);
+
+    const playerById = new Map(players.map((p) => [p.id, p]));
+    const myVote = votes[myId] || null;
+    const totalCast = Object.keys(votes).length;
+    this.voteStatusCount.textContent = `${totalCast}/${Math.max(1, players.length)} VOTED`;
+
+    // Tally voters per circuit
+    const votersByCircuit = new Map();
+    for (const [pid, cid] of Object.entries(votes)) {
+      if (!votersByCircuit.has(cid)) votersByCircuit.set(cid, []);
+      votersByCircuit.get(cid).push(pid);
+    }
+
+    for (const [cid, btn] of this.voteTileMap.entries()) {
+      const voters = votersByCircuit.get(cid) || [];
+      btn.classList.toggle('my-vote', cid === myVote);
+      btn.classList.toggle('has-votes', voters.length > 0);
+
+      const dotsEl = btn.querySelector('.vote-dots');
+      if (voters.length === 0) {
+        dotsEl.innerHTML = '';
+      } else {
+        let html = '';
+        for (const pid of voters.slice(0, 5)) {
+          const p = playerById.get(pid);
+          const team = getTeamById(p?.teamId || 'ferrari');
+          html += `<span class="vote-dot" style="background:${team.primary}" title="${p?.name || ''}"></span>`;
+        }
+        html += `<span class="vote-count-pill">${voters.length}</span>`;
+        dotsEl.innerHTML = html;
+      }
+    }
+  }
+
+  showVoteWinner(circuitName) {
+    this.voteWinnerTitle.textContent = circuitName;
+    this.voteWinnerBanner.classList.remove('hidden');
   }
 
   updateCarPreviewBadge(teamId) {
@@ -140,91 +220,15 @@ export class HUD {
       bounds: { scale, offsetX, offsetY },
       points: samples.map((s) => ({
         x: s.x * scale + offsetX,
-        y: s.z * scale + offsetY,
-        elev: s.y || 0
+        y: s.z * scale + offsetY
       }))
     };
   }
 
-  initMinimap(samples, circuit, totalLaps) {
+  initMinimap(samples) {
     const res = this._projectPointsToCanvas(samples, this.minimapCanvas.width, this.minimapCanvas.height, 14);
     this.mapBounds = res.bounds;
     this.mapPoints = res.points;
-    if (circuit) {
-      this.drawCircuitPreview(samples, circuit, totalLaps);
-    }
-  }
-
-  drawCircuitPreview(samples, circuit, totalLaps) {
-    this.cpCountryEl.textContent = circuit.country;
-    this.cpNameEl.textContent = circuit.name;
-    this.cpLengthEl.textContent = circuit.lengthKm || '';
-    this.cpTurnsEl.textContent = `${circuit.turns || 14} Turns`;
-    this.cpLapsEl.textContent = `${totalLaps} ${totalLaps === 1 ? 'Lap' : 'Laps'}`;
-
-    const ctx = this.cpCtx;
-    const w = this.cpCanvas.width;
-    const h = this.cpCanvas.height;
-
-    ctx.fillStyle = '#14161a';
-    ctx.fillRect(0, 0, w, h);
-
-    const { points } = this._projectPointsToCanvas(samples, w, h, 18);
-    if (points.length === 0) return;
-
-    // Outer base track silhouette
-    ctx.beginPath();
-    points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.closePath();
-    ctx.strokeStyle = '#3b4250';
-    ctx.lineWidth = 8;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-
-    // Crisp racing line
-    ctx.strokeStyle = '#f5f7fa';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // Highlight Suzuka overpass bridge cleanly
-    if (circuit.hasOverpass) {
-      ctx.beginPath();
-      let started = false;
-      for (const p of points) {
-        if (p.elev > 3.5) {
-          if (!started) {
-            ctx.moveTo(p.x, p.y);
-            started = true;
-          } else {
-            ctx.lineTo(p.x, p.y);
-          }
-        } else {
-          started = false;
-        }
-      }
-      ctx.strokeStyle = '#dc2626';
-      ctx.lineWidth = 4;
-      ctx.stroke();
-    }
-
-    // Start/Finish marker + forward direction arrow
-    const s0 = points[0];
-    const s1 = points[Math.min(10, points.length - 1)];
-    const ang = Math.atan2(s1.y - s0.y, s1.x - s0.x);
-
-    ctx.save();
-    ctx.translate(s0.x, s0.y);
-    ctx.rotate(ang);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(-3, -6, 6, 12);
-    ctx.beginPath();
-    ctx.moveTo(11, 0);
-    ctx.lineTo(5, -4);
-    ctx.lineTo(5, 4);
-    ctx.closePath();
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.restore();
   }
 
   drawMinimap(localCar, localTeamColor, remoteCars) {
@@ -301,7 +305,6 @@ export class HUD {
     }, 1600);
   }
 
-  // Crisp 2-second LOADING screen on every major section transition
   showLoadingTransition(onReady, durationMs = 2000) {
     if (!this.loadingScreen) {
       onReady?.();
@@ -310,12 +313,10 @@ export class HUD {
     this.isTransitioning = true;
     this.loadingScreen.classList.remove('hidden', 'fade-out');
 
-    // Restart solid bar animation cleanly
     this.loadingBarFill.classList.remove('animate');
     void this.loadingBarFill.offsetWidth;
     this.loadingBarFill.classList.add('animate');
 
-    // Swap screen halfway/right before reveal so there is zero flicker
     setTimeout(() => {
       onReady?.();
     }, Math.max(100, durationMs - 220));
@@ -393,6 +394,7 @@ export class HUD {
     this.stopFinishAnimation();
     this.startScreen.classList.remove('hidden');
     this.lobbyScreen.classList.add('hidden');
+    this.voteScreen.classList.add('hidden');
     this.finishScreen.classList.add('hidden');
     this.hudRoot.classList.add('hidden');
     this.countdownOverlay.classList.add('hidden');
@@ -402,6 +404,18 @@ export class HUD {
     this.stopFinishAnimation();
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.remove('hidden');
+    this.voteScreen.classList.add('hidden');
+    this.finishScreen.classList.add('hidden');
+    this.hudRoot.classList.add('hidden');
+    this.countdownOverlay.classList.add('hidden');
+  }
+
+  showVoting() {
+    this.stopFinishAnimation();
+    this.startScreen.classList.add('hidden');
+    this.lobbyScreen.classList.add('hidden');
+    this.voteScreen.classList.remove('hidden');
+    this.voteWinnerBanner.classList.add('hidden');
     this.finishScreen.classList.add('hidden');
     this.hudRoot.classList.add('hidden');
     this.countdownOverlay.classList.add('hidden');
@@ -411,6 +425,7 @@ export class HUD {
     this.stopFinishAnimation();
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.add('hidden');
+    this.voteScreen.classList.add('hidden');
     this.finishScreen.classList.add('hidden');
     this.hudRoot.classList.remove('hidden');
   }
@@ -419,7 +434,6 @@ export class HUD {
     const isWin = position === 1;
     this.finishScreen.classList.remove('hidden');
 
-    // Reset & trigger win or lose CSS animation cleanly
     this.finishCard.classList.remove('is-win', 'is-lose');
     void this.finishCard.offsetWidth;
     this.finishCard.classList.add(isWin ? 'is-win' : 'is-lose');
@@ -465,7 +479,6 @@ export class HUD {
   renderFinishList(players, myId) {
     const sorted = this._sortStandings(players);
 
-    // Update live Top-3 Podium (1ST, 2ND, 3RD)
     for (let i = 0; i < 3; i++) {
       const slot = this.podiumEls[i];
       const p = sorted[i];
@@ -514,7 +527,7 @@ export class HUD {
     this.finishResultsEl.innerHTML = html;
   }
 
-  updateLobby({ roomCode, players, myId, hostId, isReady, isOnline, circuitId, totalLaps }) {
+  updateLobby({ roomCode, players, myId, hostId, isReady, isOnline, totalLaps, onKick }) {
     this.lobbyRoomCodeEl.textContent = roomCode;
     this.lobbyPlayerCountEl.textContent = players.length;
 
@@ -525,7 +538,6 @@ export class HUD {
     this.lobbyStartBtn.classList.toggle('hidden', !isHost);
     this.lobbyWaitNote.classList.toggle('hidden', isHost);
 
-    // Host can ONLY start when all OTHER drivers in the room are READY!
     if (isHost) {
       const otherDrivers = players.filter((p) => p.id !== hostId);
       const readyOthers = otherDrivers.filter((p) => p.ready).length;
@@ -536,34 +548,45 @@ export class HUD {
         : `WAIT READY (${readyOthers}/${otherDrivers.length})`;
     }
 
-    this.circuitSelect.value = circuitId;
     this.lapsSelect.value = String(totalLaps);
-    this.circuitSelect.disabled = !isHost;
     this.lapsSelect.disabled = !isHost;
-    this.cpLapsEl.textContent = `${totalLaps} ${totalLaps === 1 ? 'Lap' : 'Laps'}`;
 
     this.lobbyReadyBtn.textContent = isReady ? 'READY ✓' : 'READY UP';
     this.lobbyReadyBtn.classList.toggle('is-ready', isReady);
 
-    let html = '';
+    this.lobbyPlayerListEl.innerHTML = '';
     for (const p of players) {
       const team = getTeamById(p.teamId);
       const isMe = p.id === myId;
       const pIsHost = p.id === hostId;
       const safeName = String(p.name).replace(/[<>&"]/g, '');
-      html += `
-        <div class="lobby-player-row ${isMe ? 'me' : ''}">
-          <div class="lobby-player-left">
-            <span class="lb-dot" style="background:${team.primary}"></span>
-            <span class="team-tag">${team.short}</span>
-            <span>${safeName}${isMe ? ' (You)' : ''}</span>
-            ${pIsHost ? '<span class="host-tag">HOST</span>' : ''}
-          </div>
+
+      const row = document.createElement('div');
+      row.className = `lobby-player-row ${isMe ? 'me' : ''}`;
+      row.innerHTML = `
+        <div class="lobby-player-left">
+          <span class="lb-dot" style="background:${team.primary}"></span>
+          <span class="team-tag">${team.short}</span>
+          <span>${safeName}${isMe ? ' (You)' : ''}</span>
+          ${pIsHost ? '<span class="host-tag">HOST</span>' : ''}
+        </div>
+        <div class="dock-row-right">
           <span class="ready-pill ${p.ready ? 'ready' : ''}">${pIsHost && !p.ready ? 'HOST' : (p.ready ? 'READY' : 'WAITING')}</span>
         </div>
       `;
+
+      // Host can KICK any other player directly from the lobby list!
+      if (isHost && !isMe && onKick) {
+        const kickBtn = document.createElement('button');
+        kickBtn.className = 'kick-btn';
+        kickBtn.textContent = 'KICK';
+        kickBtn.title = `Kick ${safeName}`;
+        kickBtn.addEventListener('click', () => onKick(p.id, safeName));
+        row.querySelector('.dock-row-right').appendChild(kickBtn);
+      }
+
+      this.lobbyPlayerListEl.appendChild(row);
     }
-    this.lobbyPlayerListEl.innerHTML = html;
   }
 
   setCountdown(lightsLit, text, isGo = false) {
@@ -627,13 +650,17 @@ export class HUD {
     }, 1500);
   }
 
+  // Strictly monotonic sorting:
+  // 1) Finished players ordered by exact finishTime ascending
+  // 2) Active racers ordered by continuous monotonic raceProgress descending!
   _sortStandings(players) {
     return [...players].sort((a, b) => {
       if (a.finished && b.finished) return (a.finishTime ?? 9999) - (b.finishTime ?? 9999);
       if (a.finished) return -1;
       if (b.finished) return 1;
-      if (b.lap !== a.lap) return b.lap - a.lap;
-      return (b.progress || 0) - (a.progress || 0);
+      const ra = a.raceProgress ?? ((a.lap - 1) + (a.progress || 0));
+      const rb = b.raceProgress ?? ((b.lap - 1) + (b.progress || 0));
+      return rb - ra;
     });
   }
 
@@ -674,7 +701,6 @@ export class HUD {
     const speedRounded = Math.round(speedKmh);
     this.speedEl.textContent = speedRounded;
 
-    // Realistic F1 8-speed gearbox + RPM telemetry (4,000 - 12,500 RPM)
     let gearLabel = 'N';
     let rpmRatio = 0.05;
     if (forwardSpeed < -0.5) {
@@ -701,7 +727,6 @@ export class HUD {
     this.gearEl.textContent = gearLabel;
     this.rpmEl.textContent = rpm.toLocaleString('en-US');
 
-    // 15 F1 Shift LEDs: 1-5 Green, 6-10 Red, 11-15 Blue
     const litCount = Math.round(rpmRatio * 15);
     for (let i = 0; i < 15; i++) {
       const led = this.rpmLeds[i];
@@ -713,7 +738,6 @@ export class HUD {
       }
     }
 
-    // Throttle & Brake pedal telemetry bars
     this.throttleBarEl.style.height = throttleOn ? '100%' : '0%';
     this.brakeBarEl.style.height = brakeOn ? '100%' : '0%';
 

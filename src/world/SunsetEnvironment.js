@@ -150,6 +150,16 @@ export class SunsetEnvironment {
     this.scene.add(inst);
   }
 
+  setAerialPreview(active) {
+    if (active) {
+      this.scene.fog.near = 2800;
+      this.scene.fog.far = 6000;
+    } else {
+      this.scene.fog.near = 560;
+      this.scene.fog.far = 1750;
+    }
+  }
+
   update(playerPos) {
     if (!playerPos) return;
     const px = Math.round(playerPos.x);

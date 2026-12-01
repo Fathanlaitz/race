@@ -7,7 +7,8 @@ export class CameraRig {
     this.currentPos = new THREE.Vector3(0, 5, 11);
     this.currentLook = new THREE.Vector3(0, 1.2, -10);
     this.smoothHeading = 0;
-    this.menuAngle = 0.65;
+    this.menuAngle = 0.55;
+    this.circuitOrbitAngle = 0.4;
 
     // Realistic camera physics state
     this.shakeTime = 0;
@@ -26,25 +27,57 @@ export class CameraRig {
     this.impactShake = Math.min(1.4, Math.max(this.impactShake, intensity));
   }
 
-  updateMenuOrbit(carState, dt, dragYawOffset = 0, focusRight = false) {
+  // Front-facing showroom camera anchored strictly to carState.heading so the F1 car
+  // NEVER appears backwards on any of the 24 circuits!
+  updateMenuOrbit(carState, dt, dragYawOffset = 0, focusRight = false, spinPulse = 0) {
     const cy = carState.y || 0;
-    if (dragYawOffset === 0) {
-      this.menuAngle += dt * 0.35;
-    }
-    const angle = this.menuAngle + dragYawOffset;
-    const radius = focusRight ? 6.2 : 7.6;
-    const camX = carState.x + Math.sin(angle) * radius;
-    const camZ = carState.z + Math.cos(angle) * radius;
-    this.camera.position.set(camX, cy + 2.15, camZ);
+    this.menuAngle += dt * 0.45;
+
+    // Heroic front-3/4 arc (±55 deg in front of nose) unless user manually drags 360°
+    const localAlpha = (dragYawOffset !== 0)
+      ? (0.52 + dragYawOffset + spinPulse)
+      : (Math.sin(this.menuAngle) * 0.85 + spinPulse);
+
+    const radius = focusRight ? 6.1 : 7.4;
+    const fx = Math.sin(carState.heading);
+    const fz = -Math.cos(carState.heading);
+    const rx = Math.cos(carState.heading);
+    const rz = Math.sin(carState.heading);
+
+    // localAlpha = 0 => dead in front of the front wing!
+    const camX = carState.x + (fx * Math.cos(localAlpha) + rx * Math.sin(localAlpha)) * radius;
+    const camZ = carState.z + (fz * Math.cos(localAlpha) + rz * Math.sin(localAlpha)) * radius;
+
+    this.camera.position.set(camX, cy + 2.05, camZ);
 
     const lookTarget = new THREE.Vector3(carState.x, cy + 0.65, carState.z);
     if (focusRight) {
-      const rightVec = new THREE.Vector3(Math.cos(angle), 0, -Math.sin(angle));
-      lookTarget.addScaledVector(rightVec, -1.35);
+      // Shift look target slightly screen-left so car frames cleanly in the open right area
+      const toCar = new THREE.Vector3(carState.x - camX, 0, carState.z - camZ).normalize();
+      const screenRight = new THREE.Vector3(-toCar.z, 0, toCar.x);
+      lookTarget.addScaledVector(screenRight, -1.25);
     }
+
     this.camera.lookAt(lookTarget);
     this.camera.rotation.z = 0;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 50, dt * 5);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 48, dt * 5);
+    this.camera.updateProjectionMatrix();
+  }
+
+  // Slowly rotating 3D aerial diorama camera showcasing the entire real 3D F1 circuit during voting!
+  updateCircuitPreviewOrbit(bounds, dt) {
+    this.circuitOrbitAngle += dt * 0.22;
+    const orbitDist = bounds.radius * 1.18;
+    const altitude = bounds.radius * 0.78;
+
+    const camX = bounds.centerX + Math.sin(this.circuitOrbitAngle) * orbitDist;
+    const camZ = bounds.centerZ + Math.cos(this.circuitOrbitAngle) * orbitDist;
+
+    this.camera.position.set(camX, altitude, camZ);
+    // Offset look slightly downward so the 3D circuit sits nicely in the upper preview zone above the voting grid
+    this.camera.lookAt(bounds.centerX, -bounds.radius * 0.12, bounds.centerZ);
+    this.camera.rotation.z = 0;
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 46, dt * 5);
     this.camera.updateProjectionMatrix();
   }
 

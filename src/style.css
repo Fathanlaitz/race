@@ -625,6 +625,287 @@ canvas {
   border-left: 3px solid #dc2626;
 }
 
+.laps-row {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 10px;
+  align-items: center;
+}
+
+.vote-info-box {
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: #12151a;
+  border: 1px solid #2b303a;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vote-info-title {
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 1.1px;
+  color: #f59e0b;
+}
+
+.vote-info-sub {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  line-height: 1.3;
+}
+
+.dock-row-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kick-btn {
+  padding: 3px 7px;
+  border: none;
+  border-radius: 3px;
+  background: #7f1d1d;
+  color: #fecaca;
+  font-family: inherit;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+.kick-btn:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.kick-btn:active {
+  transform: scale(0.95);
+}
+
+/* ==================== TEKKEN / NARUTO 15s 3D CIRCUIT VOTING ==================== */
+.vote-layout {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 20px;
+  pointer-events: none;
+}
+
+.vote-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.vote-circuit-info {
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: #14161a;
+  border: 1px solid #2b303a;
+  border-left: 4px solid #dc2626;
+  max-width: 420px;
+}
+
+.vote-preview-country {
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  color: #dc2626;
+  text-transform: uppercase;
+}
+
+.vote-preview-name {
+  font-size: 1.25rem;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.vote-timer-box {
+  min-width: 148px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: #14161a;
+  border: 2px solid #dc2626;
+  text-align: center;
+}
+
+.vote-timer-box.urgent {
+  border-color: #f59e0b;
+  animation: teamSelectPop 0.4s ease;
+}
+
+.vote-timer-label {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #94a3b8;
+}
+
+.vote-timer-num {
+  font-size: 2.35rem;
+  font-weight: 900;
+  line-height: 1.05;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.vote-timer-track {
+  margin-top: 6px;
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  background: #232730;
+  overflow: hidden;
+}
+
+.vote-timer-fill {
+  width: 100%;
+  height: 100%;
+  background: #dc2626;
+  transition: width 0.25s linear;
+}
+
+.vote-winner-banner {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 18px 34px;
+  border-radius: 8px;
+  background: #14161a;
+  border: 3px solid #f59e0b;
+  text-align: center;
+  z-index: 30;
+  animation: winPop 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vote-winner-title {
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #f59e0b;
+}
+
+.vote-grid-dock {
+  pointer-events: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #14161a;
+  border: 1px solid #2b303a;
+}
+
+.vote-grid-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: #94a3b8;
+  margin-bottom: 8px;
+}
+
+.vote-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vote-tile {
+  position: relative;
+  padding: 7px 8px;
+  border-radius: 5px;
+  border: 1px solid #2b303a;
+  background: #1c2028;
+  color: #e2e8f0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.vote-tile:hover {
+  background: #252b36;
+  border-color: #94a3b8;
+  transform: translateY(-2px);
+}
+
+.vote-tile.my-vote {
+  background: #2b181b;
+  border: 2px solid #dc2626;
+  animation: teamSelectPop 0.22s ease;
+}
+
+.vote-tile.has-votes:not(.my-vote) {
+  border-color: #f59e0b;
+}
+
+.vote-tile-country {
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vote-tile-name {
+  font-size: 0.62rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vote-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  min-height: 12px;
+}
+
+.vote-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1px solid #ffffff;
+}
+
+.vote-count-pill {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.6rem;
+  font-weight: 900;
+}
+
+@media (max-width: 980px) {
+  .vote-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .vote-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-height: 36vh;
+    overflow-y: auto;
+  }
+}
+
 .car-preview-stage {
   flex: 1;
   position: relative;

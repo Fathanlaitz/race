@@ -16,7 +16,7 @@ import { MultiplayerClient } from './net/MultiplayerClient.js';
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.3, 1800);
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 1900);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
@@ -53,7 +53,7 @@ function applyGfxMode(mode) {
   hud.setGfxLabel(mode);
 }
 
-// Populate 10 Real F1 Teams on Entry Screen
+// Populate 10 Real F1 Teams inside Pre-Race Lobby
 let selectedTeamId = 'ferrari';
 const teamGridEl = document.getElementById('team-grid');
 F1_TEAMS.forEach((team) => {
@@ -64,16 +64,6 @@ F1_TEAMS.forEach((team) => {
   teamGridEl.appendChild(btn);
 });
 
-// Populate all 24 Real F1 Circuits in Pre-Race Lobby
-const circuitSelectEl = document.getElementById('select-circuit');
-F1_CIRCUITS.forEach((c, idx) => {
-  const opt = document.createElement('option');
-  opt.value = c.id;
-  opt.textContent = `${idx + 1}. ${c.country} — ${c.name}`;
-  circuitSelectEl.appendChild(opt);
-});
-circuitSelectEl.value = 'monza';
-
 const lapsSelectEl = document.getElementById('select-laps');
 
 // Core Systems
@@ -82,17 +72,18 @@ let selectedCircuitId = 'monza';
 let totalLaps = 3;
 let racingLineOn = true;
 const track = new CircuitTrack(scene, selectedCircuitId);
+let circuitBounds = track.getCircuitBounds();
 const carModel = new CarModel(scene, selectedTeamId);
 const carPhysics = new CarPhysics();
 const cameraRig = new CameraRig(camera);
 const sound = new SoundEngine();
 const hud = new HUD();
-hud.initMinimap(track.samples, track.circuit, totalLaps);
+hud.initMinimap(track.samples);
 hud.updateCarPreviewBadge(selectedTeamId);
 hud.setGfxLabel(gfxMode);
 hud.runIntroSplash();
 
-let previewSpinBoost = 0;
+let previewSpinPulse = 0;
 let knownLobbyIds = new Set();
 
 let lastSampleIndex = -1;
@@ -104,10 +95,11 @@ function placeCarOnGrid(slot = 0) {
   carPhysics.reset(start.x, start.z, start.heading, start.y);
   lastSampleIndex = start.sampleIndex;
   carModel.clearTracks();
+  const info = track.getNearestTrackInfo(carPhysics.x, carPhysics.z, lastSampleIndex);
+  lastProgress = info.progress;
 }
-placeCarOnGrid(0);
 
-// Interactive 3D Car Preview drag-to-rotate on Entry Screen
+// Interactive 3D Car Preview drag-to-rotate in Lobby
 let previewDragging = false;
 let previewLastX = 0;
 let previewManualYaw = 0;
@@ -138,12 +130,20 @@ const roomInput = document.getElementById('input-room');
 nameInput.value = playerName;
 roomInput.value = urlRoom;
 
-// App Phase: 'entry' | 'lobby' | 'countdown' | 'racing' | 'finished'
+// App Phase: 'entry' | 'lobby' | 'voting' | 'vote_reveal' | 'countdown' | 'racing' | 'finished'
 let phase = 'entry';
 let isReady = false;
 let lobbyPlayers = [];
 let countdownTimer = 0;
 let goHideTimer = 0;
+
+// 15-Second Tekken/Naruto Real-Time Circuit Voting State
+let currentVotes = {};
+let voteTimeLeft = 15;
+let lastVoteBeepSec = -1;
+let soloVoteActive = false;
+let soloVoteEndTime = 0;
+let voteRevealTimer = null;
 
 // Race State
 let currentLap = 1;
@@ -154,6 +154,8 @@ let lastProgress = 0;
 let raceFinished = false;
 let myFinishTime = null;
 
+placeCarOnGrid(0);
+
 // Pure F1 Grip Input State
 const input = {
   forward: false,
@@ -162,11 +164,57 @@ const input = {
   right: false
 };
 
+function getMyId() {
+  return mp.connected ? mp.playerId : 'local';
+}
+
+function getActivePlayersList() {
+  return mp.connected && lobbyPlayers.length > 0
+    ? lobbyPlayers
+    : [{ id: 'local', name: playerName, teamId: selectedTeamId, ready: isReady }];
+}
+
+function setAerialViewMode(active) {
+  environment.setAerialPreview(active);
+  if (active) {
+    camera.near = 2.0;
+    camera.far = 5200;
+  } else {
+    camera.near = 0.35;
+    camera.far = 1900;
+  }
+  camera.updateProjectionMatrix();
+
+  carModel.root.visible = !active;
+  for (const [, entry] of remoteCars.entries()) {
+    entry.model.root.visible = !active;
+  }
+  if (active) {
+    track.updateRacingLineForSpeed(0, 0, true);
+  }
+}
+
+function clearVoteRevealTimer() {
+  if (voteRevealTimer) {
+    clearTimeout(voteRevealTimer);
+    voteRevealTimer = null;
+  }
+}
+
+function previewVoteCircuit(circuitId) {
+  track.loadCircuit(circuitId);
+  circuitBounds = track.getCircuitBounds();
+  track.setRacingLineVisible(racingLineOn);
+  track.updateRacingLineForSpeed(0, 0, true);
+  hud.updateVotePreviewInfo(track.circuit, totalLaps);
+}
+
 function applyCircuitChange(circuitId) {
   selectedCircuitId = circuitId;
   track.loadCircuit(circuitId);
+  circuitBounds = track.getCircuitBounds();
   track.setRacingLineVisible(racingLineOn);
-  hud.initMinimap(track.samples, track.circuit, totalLaps);
+  hud.initMinimap(track.samples);
   if (phase === 'entry' || phase === 'lobby') {
     placeCarOnGrid(0);
     if (lobbyPlayers.length > 0) syncLobbyCarsOnGrid(lobbyPlayers);
@@ -174,7 +222,6 @@ function applyCircuitChange(circuitId) {
 }
 
 function syncLobbyCarsOnGrid(players) {
-  // Show every joined player's 3D F1 car live on the starting grid right behind your car!
   let gridSlot = 1;
   const positioned = players.map((p) => {
     if (p.id === mp.playerId) return p;
@@ -194,44 +241,154 @@ function syncLobbyCarsOnGrid(players) {
 }
 
 function renderLobbyUI() {
-  const list = mp.connected && lobbyPlayers.length > 0
-    ? lobbyPlayers
-    : [{ id: 'local', name: playerName, teamId: selectedTeamId, ready: isReady }];
-
+  const list = getActivePlayersList();
   hud.updateLobby({
     roomCode: currentRoom,
     players: list,
-    myId: mp.connected ? mp.playerId : 'local',
+    myId: getMyId(),
     hostId: mp.connected ? mp.hostId : 'local',
     isReady,
     isOnline: mp.connected,
-    circuitId: selectedCircuitId,
-    totalLaps
+    totalLaps,
+    onKick: (targetId, targetName) => {
+      sound.init();
+      sound.playUiClick();
+      mp.kickPlayer(targetId);
+      hud.showLobbyToast(`${targetName} was kicked from the lobby.`);
+    }
   });
+}
+
+// Monotonic continuous raceProgress so Leaderboard is 100% accurate from Grid to Finish!
+function computeRaceProgress(progress) {
+  if (raceFinished) return totalLaps + 1;
+  const preLine = checkpointMask === 0 && progress > 0.85;
+  const lapProg = preLine ? (progress - 1) : progress;
+  return (currentLap - 1) + lapProg;
+}
+
+function enterVotingScreen(initialVotes = {}, initialTime = 15) {
+  clearVoteRevealTimer();
+  phase = 'voting';
+  currentVotes = { ...initialVotes };
+  voteTimeLeft = initialTime;
+  lastVoteBeepSec = -1;
+
+  setAerialViewMode(true);
+  previewVoteCircuit(selectedCircuitId);
+  hud.showVoting();
+  hud.updateVoteState({
+    votes: currentVotes,
+    players: getActivePlayersList(),
+    myId: getMyId(),
+    timeLeft: voteTimeLeft
+  });
+  sound.playJoinChime();
+}
+
+function handleVoteWinnerAndStart(winnerCircuitId, gridSlot = 0, playersFromHost = null) {
+  clearVoteRevealTimer();
+  soloVoteActive = false;
+  phase = 'vote_reveal';
+  selectedCircuitId = winnerCircuitId;
+
+  setAerialViewMode(true);
+  previewVoteCircuit(winnerCircuitId);
+  hud.initMinimap(track.samples);
+  hud.showVoteWinner(`${track.circuit.country} — ${track.circuit.name}`);
+
+  sound.playTone(660, 0.14);
+  setTimeout(() => sound.playTone(880, 0.26), 140);
+
+  voteRevealTimer = setTimeout(() => {
+    voteRevealTimer = null;
+    if (playersFromHost) {
+      syncSnapshot(playersFromHost);
+    }
+    beginRaceCountdown(gridSlot);
+  }, 1350);
 }
 
 function beginRaceCountdown(gridSlot = 0) {
   hud.showLoadingTransition(() => {
-    placeCarOnGrid(gridSlot);
+    setAerialViewMode(false);
+    track.loadCircuit(selectedCircuitId);
+    circuitBounds = track.getCircuitBounds();
+    track.setRacingLineVisible(racingLineOn);
+    hud.initMinimap(track.samples);
 
     currentLap = 1;
     raceTimeSec = 0;
     lapTimeSec = 0;
     checkpointMask = 0;
-    lastProgress = 0;
     raceFinished = false;
     myFinishTime = null;
     lastCountdownLit = 0;
+
+    placeCarOnGrid(gridSlot);
+
+    // Sync exact grid position & negative pre-start raceProgress immediately so P1/P2/P3 matches the grid
+    const gridInfo = track.getNearestTrackInfo(carPhysics.x, carPhysics.z, lastSampleIndex);
+    const initRaceProg = computeRaceProgress(gridInfo.progress);
+    mp.sendState({
+      x: carPhysics.x,
+      y: carPhysics.y,
+      z: carPhysics.z,
+      heading: carPhysics.heading,
+      speed: 0,
+      steer: 0,
+      braking: false,
+      lap: 1,
+      progress: gridInfo.progress,
+      raceProgress: initRaceProg,
+      finished: false,
+      finishTime: null,
+      teamId: selectedTeamId
+    });
 
     phase = 'countdown';
     countdownTimer = 3.2;
     goHideTimer = 0;
     hud.showGame();
     hud.setCountdown(1, 'LIGHTS ON...');
+    refreshLeaderboard(lobbyPlayers, gridInfo.progress);
   }, 2000);
 }
 
-// Multiplayer Client
+// Initialize Tekken/Naruto-style 24-Circuit Voting Grid with Live 3D Rotating Preview
+hud.initVoteGrid(
+  (circuitId) => {
+    if (phase !== 'voting') return;
+    previewVoteCircuit(circuitId);
+  },
+  (circuitId) => {
+    if (phase !== 'voting') return;
+    sound.init();
+    sound.playUiClick();
+    previewVoteCircuit(circuitId);
+
+    if (mp.connected) {
+      mp.sendVote(circuitId);
+    } else {
+      currentVotes.local = circuitId;
+      hud.updateVoteState({
+        votes: currentVotes,
+        players: getActivePlayersList(),
+        myId: 'local',
+        timeLeft: voteTimeLeft
+      });
+    }
+  }
+);
+
+function clearRemoteCars() {
+  for (const [, entry] of remoteCars.entries()) {
+    entry.model.dispose();
+  }
+  remoteCars.clear();
+}
+
+// Multiplayer Client (Serverless WebRTC P2P via PeerJS)
 const mp = new MultiplayerClient({
   onWelcome: (data) => {
     pendingConnectMode = null;
@@ -245,33 +402,36 @@ const mp = new MultiplayerClient({
     url.searchParams.set('room', currentRoom);
     window.history.replaceState({}, '', url);
 
-    if (data.phase === 'racing') {
-      hud.showLoadingTransition(() => {
-        const slot = Math.max(0, lobbyPlayers.length - 1);
-        placeCarOnGrid(slot);
-        phase = 'racing';
-        hud.showGame();
-        hud.setCountdown(-1, '');
-        syncSnapshot(lobbyPlayers);
-      }, 2000);
-    } else {
-      knownLobbyIds = new Set(lobbyPlayers.map((p) => p.id));
-      hud.showLoadingTransition(() => {
-        phase = 'lobby';
-        hud.showLobby();
-        hud.drawCircuitPreview(track.samples, track.circuit, totalLaps);
-        syncLobbyCarsOnGrid(lobbyPlayers);
-        renderLobbyUI();
-      }, 2000);
-    }
+    knownLobbyIds = new Set(lobbyPlayers.map((p) => p.id));
+    hud.showLoadingTransition(() => {
+      setAerialViewMode(false);
+      previewManualYaw = 0;
+      phase = 'lobby';
+      hud.showLobby();
+      placeCarOnGrid(0);
+      syncLobbyCarsOnGrid(lobbyPlayers);
+      renderLobbyUI();
+    }, 2000);
   },
   onJoinError: (message) => {
     pendingConnectMode = null;
     hud.setJoinError(message);
   },
+  onKicked: (message) => {
+    clearVoteRevealTimer();
+    soloVoteActive = false;
+    setAerialViewMode(false);
+    clearRemoteCars();
+    lobbyPlayers = [];
+    isReady = false;
+    previewManualYaw = 0;
+    phase = 'entry';
+    hud.showEntry();
+    hud.setJoinError(message || 'You were kicked from the lobby by the Host.');
+    sound.playLoseTone();
+  },
   onLobbyUpdate: (data) => {
     const incoming = data.players || [];
-    // Detect newly joined players and show friendly live notification + chime
     for (const p of incoming) {
       if (p.id !== mp.playerId && !knownLobbyIds.has(p.id)) {
         sound.playJoinChime();
@@ -281,35 +441,57 @@ const mp = new MultiplayerClient({
     knownLobbyIds = new Set(incoming.map((p) => p.id));
 
     lobbyPlayers = incoming;
-    if (data.circuitId && data.circuitId !== selectedCircuitId) {
+    if (data.circuitId && data.circuitId !== selectedCircuitId && phase === 'lobby') {
       applyCircuitChange(data.circuitId);
     }
     if (data.totalLaps) {
       totalLaps = data.totalLaps;
-      hud.drawCircuitPreview(track.samples, track.circuit, totalLaps);
     }
     if (phase === 'lobby') {
       syncLobbyCarsOnGrid(lobbyPlayers);
       renderLobbyUI();
     }
   },
+  onVoteStart: (data) => {
+    lobbyPlayers = data.players || lobbyPlayers;
+    if (data.totalLaps) totalLaps = data.totalLaps;
+    enterVotingScreen(data.votes || {}, data.timeLeft ?? 15);
+  },
+  onVoteUpdate: (data) => {
+    if (phase !== 'voting') return;
+    currentVotes = data.votes || {};
+    voteTimeLeft = data.timeLeft ?? voteTimeLeft;
+    hud.updateVoteState({
+      votes: currentVotes,
+      players: getActivePlayersList(),
+      myId: getMyId(),
+      timeLeft: voteTimeLeft
+    });
+    if (voteTimeLeft <= 5 && voteTimeLeft >= 1 && voteTimeLeft !== lastVoteBeepSec) {
+      lastVoteBeepSec = voteTimeLeft;
+      sound.playTone(540, 0.08);
+    }
+  },
   onRaceStart: (data) => {
     lobbyPlayers = data.players || [];
-    if (data.circuitId && data.circuitId !== selectedCircuitId) {
-      applyCircuitChange(data.circuitId);
-    }
     if (data.totalLaps) totalLaps = data.totalLaps;
+    const winnerId = data.winnerCircuitId || data.circuitId || selectedCircuitId;
     const myGrid = data.gridOrder?.find((g) => g.id === mp.playerId);
     const slot = myGrid ? myGrid.slot : 0;
-    syncSnapshot(lobbyPlayers);
-    beginRaceCountdown(slot);
+    handleVoteWinnerAndStart(winnerId, slot, lobbyPlayers);
   },
   onReturnLobby: (data) => {
+    clearVoteRevealTimer();
+    soloVoteActive = false;
     lobbyPlayers = data.players || [];
     isReady = false;
     hud.showLoadingTransition(() => {
+      setAerialViewMode(false);
+      previewManualYaw = 0;
       phase = 'lobby';
       hud.showLobby();
+      placeCarOnGrid(0);
+      syncLobbyCarsOnGrid(lobbyPlayers);
       renderLobbyUI();
     }, 2000);
   },
@@ -317,7 +499,8 @@ const mp = new MultiplayerClient({
     lobbyPlayers = players;
     syncSnapshot(players);
     if (phase === 'finished') {
-      hud.renderFinishList(players, mp.playerId || 'local');
+      const merged = mergeLocalIntoStandings(players, 1);
+      hud.renderFinishList(merged, getMyId());
     }
   },
   onLeave: (data) => {
@@ -327,43 +510,61 @@ const mp = new MultiplayerClient({
       remoteCars.delete(data.id);
     }
     if (data.players) lobbyPlayers = data.players;
+    knownLobbyIds = new Set(lobbyPlayers.map((p) => p.id));
+
     if (phase === 'lobby') {
+      syncLobbyCarsOnGrid(lobbyPlayers);
       renderLobbyUI();
-    } else if (phase === 'racing') {
-      refreshLeaderboard(lobbyPlayers);
+    } else if (phase === 'voting') {
+      delete currentVotes[data.id];
+      hud.updateVoteState({
+        votes: currentVotes,
+        players: getActivePlayersList(),
+        myId: getMyId(),
+        timeLeft: voteTimeLeft
+      });
+    } else if (phase === 'racing' || phase === 'countdown') {
+      refreshLeaderboard(lobbyPlayers, lastProgress);
     } else if (phase === 'finished') {
-      hud.renderFinishList(lobbyPlayers, mp.playerId || 'local');
+      hud.renderFinishList(mergeLocalIntoStandings(lobbyPlayers, 1), getMyId());
     }
   },
   onStatusChange: (status, roomCode) => {
     hud.setNetStatus(status, roomCode);
     if (status === 'offline') {
-      // If Create Lobby clicked while server is offline, gracefully enter Solo Lobby
       if (pendingConnectMode === 'create') {
         pendingConnectMode = null;
         currentRoom = 'SOLO';
         hud.showLoadingTransition(() => {
+          setAerialViewMode(false);
+          previewManualYaw = 0;
           phase = 'lobby';
           hud.showLobby();
-          hud.drawCircuitPreview(track.samples, track.circuit, totalLaps);
+          placeCarOnGrid(0);
           renderLobbyUI();
         }, 2000);
         return;
       }
       if (pendingConnectMode === 'join') {
         pendingConnectMode = null;
-        hud.setJoinError('Unable to reach multiplayer server.');
+        hud.setJoinError('Unable to reach lobby. Check the Room Code or your connection.');
         return;
       }
-      for (const [, entry] of remoteCars.entries()) {
-        entry.model.dispose();
-      }
-      remoteCars.clear();
+
+      clearRemoteCars();
       lobbyPlayers = [];
-      if (phase === 'lobby') {
+
+      if (phase === 'voting' || phase === 'vote_reveal') {
+        clearVoteRevealTimer();
+        soloVoteActive = false;
+        setAerialViewMode(false);
+        phase = 'entry';
+        hud.showEntry();
+        hud.setJoinError('Host disconnected from the lobby.');
+      } else if (phase === 'lobby') {
         renderLobbyUI();
-      } else if (phase === 'racing') {
-        refreshLeaderboard([]);
+      } else if (phase === 'racing' || phase === 'countdown') {
+        refreshLeaderboard([], lastProgress);
       }
     }
   }
@@ -381,6 +582,7 @@ function syncSnapshot(players) {
         isRemote: true,
         label: p.name
       });
+      model.root.visible = phase !== 'voting' && phase !== 'vote_reveal';
       entry = {
         model,
         cur: { x: p.x, y: p.y || 0, z: p.z, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking },
@@ -410,24 +612,43 @@ function syncSnapshot(players) {
     }
   }
 
-  refreshLeaderboard(players);
+  if (phase === 'racing' || phase === 'countdown' || phase === 'finished') {
+    refreshLeaderboard(players, lastProgress);
+  }
 }
 
-function getLocalPlayerSnapshot(progress = 0) {
+function getLocalPlayerSnapshot(progress = lastProgress) {
   return {
-    id: mp.connected ? mp.playerId : 'local',
+    id: getMyId(),
     name: playerName,
     teamId: selectedTeamId,
     lap: currentLap,
     progress,
+    raceProgress: computeRaceProgress(progress),
     finished: raceFinished,
     finishTime: myFinishTime
   };
 }
 
-function refreshLeaderboard(remoteList, progress = 0) {
-  const list = remoteList.length > 0 ? remoteList : [getLocalPlayerSnapshot(progress)];
-  return hud.updateLeaderboard(list, mp.connected ? mp.playerId : 'local');
+function mergeLocalIntoStandings(remoteList, progress = lastProgress) {
+  const localSnap = getLocalPlayerSnapshot(progress);
+  if (!remoteList || remoteList.length === 0) return [localSnap];
+  const myId = getMyId();
+  let found = false;
+  const merged = remoteList.map((p) => {
+    if (p.id === myId) {
+      found = true;
+      return { ...p, ...localSnap };
+    }
+    return p;
+  });
+  if (!found) merged.push(localSnap);
+  return merged;
+}
+
+function refreshLeaderboard(remoteList, progress = lastProgress) {
+  const list = mergeLocalIntoStandings(remoteList, progress);
+  return hud.updateLeaderboard(list, getMyId());
 }
 
 function resetToNearestTrack() {
@@ -499,9 +720,11 @@ async function copyInviteLink() {
   url.searchParams.set('room', currentRoom);
   try {
     await navigator.clipboard.writeText(url.toString());
-    hud.showToast(`Room ${currentRoom} link copied!`);
+    if (phase === 'lobby') hud.showLobbyToast(`Room ${currentRoom} link copied!`);
+    else hud.showToast(`Room ${currentRoom} link copied!`);
   } catch {
-    hud.showToast(`Room Code: ${currentRoom}`);
+    if (phase === 'lobby') hud.showLobbyToast(`Room Code: ${currentRoom}`);
+    else hud.showToast(`Room Code: ${currentRoom}`);
   }
 }
 
@@ -566,7 +789,7 @@ window.addEventListener('blur', () => {
   input.right = false;
 });
 
-// Team Picker (live 3D car preview updates instantly with smooth spin & tactile click!)
+// Team Picker inside Lobby (live front-facing 3D car preview updates instantly with smooth sweep!)
 teamGridEl.querySelectorAll('.team-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     sound.init();
@@ -576,8 +799,9 @@ teamGridEl.querySelectorAll('.team-btn').forEach((btn) => {
     selectedTeamId = btn.dataset.team;
     carModel.setTeam(selectedTeamId);
     hud.updateCarPreviewBadge(selectedTeamId);
-    previewSpinBoost = 2.4;
+    previewSpinPulse = 0.65;
     mp.sendTeam(selectedTeamId);
+    if (!mp.connected && phase === 'lobby') renderLobbyUI();
   });
 });
 
@@ -644,17 +868,10 @@ document.getElementById('join-lobby-btn').addEventListener('click', () => {
 });
 
 // 2. Lobby Controls
-circuitSelectEl.addEventListener('change', () => {
-  sound.playUiClick();
-  applyCircuitChange(circuitSelectEl.value);
-  mp.sendRoomSettings({ circuitId: selectedCircuitId, totalLaps });
-});
-
 lapsSelectEl.addEventListener('change', () => {
   sound.playUiClick();
   totalLaps = Number(lapsSelectEl.value) || 3;
-  hud.drawCircuitPreview(track.samples, track.circuit, totalLaps);
-  mp.sendRoomSettings({ circuitId: selectedCircuitId, totalLaps });
+  mp.sendRoomSettings({ totalLaps });
 });
 
 document.getElementById('lobby-ready-btn').addEventListener('click', () => {
@@ -667,15 +884,18 @@ document.getElementById('lobby-ready-btn').addEventListener('click', () => {
 
 document.getElementById('lobby-start-btn').addEventListener('click', () => {
   sound.init();
+  sound.playUiClick();
   if (mp.connected) {
     const othersNotReady = lobbyPlayers.some((p) => p.id !== mp.hostId && !p.ready);
     if (othersNotReady) {
-      hud.showToast('All other players must be READY first!');
+      hud.showLobbyToast('All other drivers must be READY first!');
       return;
     }
-    mp.sendStartRace();
+    mp.sendStartVoting();
   } else {
-    beginRaceCountdown(0);
+    soloVoteActive = true;
+    soloVoteEndTime = Date.now() + 15000;
+    enterVotingScreen({}, 15);
   }
 });
 
@@ -683,9 +903,15 @@ document.getElementById('lobby-invite-btn').addEventListener('click', copyInvite
 
 document.getElementById('lobby-leave-btn').addEventListener('click', () => {
   if (hud.isTransitioning) return;
+  clearVoteRevealTimer();
+  soloVoteActive = false;
   mp.disconnect();
+  clearRemoteCars();
+  lobbyPlayers = [];
   isReady = false;
   hud.showLoadingTransition(() => {
+    setAerialViewMode(false);
+    previewManualYaw = 0;
     phase = 'entry';
     hud.showEntry();
   }, 2000);
@@ -700,8 +926,11 @@ document.getElementById('finish-lobby-btn').addEventListener('click', () => {
   }
   isReady = false;
   hud.showLoadingTransition(() => {
+    setAerialViewMode(false);
+    previewManualYaw = 0;
     phase = 'lobby';
     hud.showLobby();
+    placeCarOnGrid(0);
     renderLobbyUI();
   }, 2000);
 });
@@ -721,9 +950,16 @@ document.getElementById('btn-camera').addEventListener('click', () => cameraRig.
 document.getElementById('btn-reset').addEventListener('click', () => resetToNearestTrack());
 document.getElementById('btn-menu').addEventListener('click', () => {
   if (hud.isTransitioning) return;
+  if (mp.connected && mp.playerId === mp.hostId) {
+    mp.sendReturnLobby();
+    return;
+  }
   hud.showLoadingTransition(() => {
+    setAerialViewMode(false);
+    previewManualYaw = 0;
     phase = 'lobby';
     hud.showLobby();
+    placeCarOnGrid(0);
     renderLobbyUI();
   }, 2000);
 });
@@ -787,20 +1023,17 @@ function updateLapProgress(progress, dt) {
         braking: true,
         lap: totalLaps,
         progress: 1,
+        raceProgress: totalLaps + 1,
         finished: true,
         finishTime: myFinishTime,
         teamId: selectedTeamId
       });
 
-      const list = mp.connected && lobbyPlayers.length > 0
-        ? lobbyPlayers.map((p) => (p.id === mp.playerId ? getLocalPlayerSnapshot(1) : p))
-        : [getLocalPlayerSnapshot(1)];
-
-      const sorted = refreshLeaderboard(list, 1);
-      const myPos = Math.max(1, sorted.findIndex((p) => p.id === (mp.connected ? mp.playerId : 'local')) + 1);
+      const merged = mergeLocalIntoStandings(lobbyPlayers, 1);
+      const sorted = refreshLeaderboard(merged, 1);
+      const myPos = Math.max(1, sorted.findIndex((p) => p.id === getMyId()) + 1);
       const myTeam = getTeamById(selectedTeamId);
 
-      // Play Win fanfare (P1) or Defeat tone (P2+) + trigger celebration animation!
       if (myPos === 1) {
         sound.playWinFanfare();
       } else {
@@ -811,8 +1044,8 @@ function updateLapProgress(progress, dt) {
       hud.showFinish({
         position: myPos,
         circuitName: `${track.circuit.country} — ${track.circuit.name}`,
-        players: list,
-        myId: mp.connected ? mp.playerId : 'local',
+        players: merged,
+        myId: getMyId(),
         teamColor: myTeam.primary
       });
     } else {
@@ -850,6 +1083,38 @@ let soloLbTimer = 0;
 function onSimulationTick(dt) {
   if (crashCooldown > 0) crashCooldown -= dt;
 
+  // 3D Slowly Rotating Aerial Circuit Preview during 15s Voting & Winner Lock!
+  if (phase === 'voting' || phase === 'vote_reveal') {
+    cameraRig.updateCircuitPreviewOrbit(circuitBounds, dt);
+    environment.update({ x: circuitBounds.centerX, y: 0, z: circuitBounds.centerZ });
+    sound.update(carPhysics, false, { onKerb: false, tireScrub: 0 });
+
+    if (phase === 'voting' && !mp.connected && soloVoteActive) {
+      const remMs = soloVoteEndTime - Date.now();
+      const sec = Math.max(0, Math.ceil(remMs / 1000));
+      if (sec !== voteTimeLeft) {
+        voteTimeLeft = sec;
+        hud.updateVoteState({
+          votes: currentVotes,
+          players: getActivePlayersList(),
+          myId: 'local',
+          timeLeft: sec
+        });
+        if (sec <= 5 && sec >= 1 && sec !== lastVoteBeepSec) {
+          lastVoteBeepSec = sec;
+          sound.playTone(540, 0.08);
+        }
+      }
+      if (remMs <= 0) {
+        soloVoteActive = false;
+        const winnerId = currentVotes.local
+          || F1_CIRCUITS[Math.floor(Math.random() * F1_CIRCUITS.length)].id;
+        handleVoteWinnerAndStart(winnerId, 0, null);
+      }
+    }
+    return;
+  }
+
   let trackInfo = track.getNearestTrackInfo(carPhysics.x, carPhysics.z, lastSampleIndex);
   lastSampleIndex = trackInfo.sampleIndex;
 
@@ -862,7 +1127,7 @@ function onSimulationTick(dt) {
       const lit = Math.min(5, Math.max(1, Math.ceil((elapsed / 2.6) * 5)));
       if (lit !== lastCountdownLit) {
         lastCountdownLit = lit;
-        sound.playTone(440, 0.14); // Authentic F1 red-light beep!
+        sound.playTone(440, 0.14);
       }
       hud.setCountdown(lit, `LIGHTS OUT IN ${Math.ceil(countdownTimer)}`, false);
     } else {
@@ -897,7 +1162,6 @@ function onSimulationTick(dt) {
 
     resolveCarToCarCollisions();
 
-    // Compute realistic tire scrub (heavy braking lockup or high-G corner load)
     const brakeScrub = carPhysics.braking && carPhysics.speed > 18 ? Math.min(1, carPhysics.speed / 55) : 0;
     const cornerScrub = Math.abs(carPhysics.steerAngle) > 0.65 && carPhysics.speed > 34
       ? Math.min(0.8, (carPhysics.speed - 32) / 45)
@@ -907,6 +1171,7 @@ function onSimulationTick(dt) {
     updateLapProgress(trackInfo.progress, dt);
     cameraRig.update(carPhysics, dt, { onKerb: trackInfo.onKerb });
 
+    const currentRaceProg = computeRaceProgress(trackInfo.progress);
     mp.sendState({
       x: carPhysics.x,
       y: carPhysics.y,
@@ -917,25 +1182,25 @@ function onSimulationTick(dt) {
       braking: carPhysics.braking,
       lap: currentLap,
       progress: trackInfo.progress,
+      raceProgress: currentRaceProg,
       finished: raceFinished,
       finishTime: myFinishTime,
       teamId: selectedTeamId
     });
 
-    if (!mp.connected) {
-      soloLbTimer += dt;
-      if (soloLbTimer > 0.4) {
-        soloLbTimer = 0;
-        refreshLeaderboard([], trackInfo.progress);
-      }
+    soloLbTimer += dt;
+    if (soloLbTimer > 0.25) {
+      soloLbTimer = 0;
+      refreshLeaderboard(lobbyPlayers, trackInfo.progress);
     }
   } else {
-    // Smooth showcase spin boost when switching F1 teams in Lobby!
-    if (previewSpinBoost > 0.01) {
-      cameraRig.menuAngle += previewSpinBoost * dt;
-      previewSpinBoost *= Math.exp(-3.8 * dt);
+    // Strictly front-facing 3D car preview (never backwards on any circuit!)
+    if (previewSpinPulse > 0.005) {
+      previewSpinPulse *= Math.exp(-4.5 * dt);
+    } else {
+      previewSpinPulse = 0;
     }
-    cameraRig.updateMenuOrbit(carPhysics, dt, previewManualYaw, phase === 'lobby');
+    cameraRig.updateMenuOrbit(carPhysics, dt, previewManualYaw, phase === 'lobby', previewSpinPulse);
   }
 
   carModel.updateVisuals(carPhysics, dt, { onRoad: trackInfo.onRoad, tireScrub });
@@ -943,7 +1208,6 @@ function onSimulationTick(dt) {
   environment.update(carPhysics);
   sound.update(carPhysics, phase === 'racing', { onKerb: trackInfo.onKerb, tireScrub });
 
-  // Personal F1 Racing Line: visible ONLY ahead of local player, vanishes behind car!
   const hideLine = phase !== 'racing' && phase !== 'countdown';
   track.updateRacingLineForSpeed(carPhysics.speed, lastSampleIndex, hideLine);
 }
@@ -954,7 +1218,6 @@ function onRenderFrame() {
   const speedKmh = carPhysics.speed * 3.6;
 
   if (phase === 'racing' || phase === 'countdown') {
-    // Throttle DOM + 2D Minimap redraws to 20 Hz for smooth 60 FPS WebGL rendering
     const now = performance.now();
     if (now - lastHudDraw >= 50) {
       lastHudDraw = now;

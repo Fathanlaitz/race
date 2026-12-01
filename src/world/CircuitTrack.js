@@ -890,51 +890,112 @@ export class CircuitTrack {
     };
   }
 
+  getCircuitBounds() {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const s of this.samples) {
+      if (s.x < minX) minX = s.x;
+      if (s.x > maxX) maxX = s.x;
+      if (s.z < minZ) minZ = s.z;
+      if (s.z > maxZ) maxZ = s.z;
+    }
+    const centerX = (minX + maxX) * 0.5;
+    const centerZ = (minZ + maxZ) * 0.5;
+    const radius = Math.max(120, Math.hypot(maxX - minX, maxZ - minZ) * 0.5);
+    return { centerX, centerZ, radius };
+  }
+
   getNearestTrackInfo(x, z, hintIndex = -1) {
     let bestDistSq = Infinity;
     let bestIdx = 0;
+    let bestT = 0;
+
+    const testSegment = (i) => {
+      const a = this.samples[i];
+      const b = this.samples[(i + 1) % SAMPLES];
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const abLenSq = abx * abx + abz * abz || 1;
+      const apx = x - a.x;
+      const apz = z - a.z;
+      const t = Math.max(0, Math.min(1, (apx * abx + apz * abz) / abLenSq));
+      const cx = a.x + abx * t;
+      const cz = a.z + abz * t;
+      const dx = x - cx;
+      const dz = z - cz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+        bestT = t;
+      }
+    };
 
     if (hintIndex >= 0 && hintIndex < SAMPLES) {
-      const window = 24;
+      const window = 22;
       for (let off = -window; off <= window; off++) {
-        const i = (hintIndex + off + SAMPLES) % SAMPLES;
-        const s = this.samples[i];
-        const dx = x - s.x;
-        const dz = z - s.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestIdx = i;
-        }
+        testSegment((hintIndex + off + SAMPLES) % SAMPLES);
       }
     }
 
     if (bestDistSq > 900) {
       bestDistSq = Infinity;
       for (let i = 0; i < SAMPLES; i++) {
-        const s = this.samples[i];
-        const dx = x - s.x;
-        const dz = z - s.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestIdx = i;
-        }
+        testSegment(i);
       }
     }
 
-    const sample = this.samples[bestIdx];
-    const dx = x - sample.x;
-    const dz = z - sample.z;
-    const lateralOffset = dx * sample.rx + dz * sample.rz;
+    const a = this.samples[bestIdx];
+    const b = this.samples[(bestIdx + 1) % SAMPLES];
+    const t = bestT;
+
+    // Smooth continuous interpolation along [a, b] -> zero staircase stuttering on ramps & corners!
+    const cx = a.x + (b.x - a.x) * t;
+    const cy = a.y + (b.y - a.y) * t;
+    const cz = a.z + (b.z - a.z) * t;
+
+    let rix = a.rx + (b.rx - a.rx) * t;
+    let riz = a.rz + (b.rz - a.rz) * t;
+    const rLen = Math.hypot(rix, riz) || 1;
+    rix /= rLen;
+    riz /= rLen;
+
+    const fx = riz;
+    const fz = -rix;
+    const heading = Math.atan2(fx, -fz);
+
+    const halfRoad = a.halfRoad + (b.halfRoad - a.halfRoad) * t;
+    const wallLeft = a.wallLeft + (b.wallLeft - a.wallLeft) * t;
+    const wallRight = a.wallRight + (b.wallRight - a.wallRight) * t;
+
+    const dx = x - cx;
+    const dz = z - cz;
+    const lateralOffset = dx * rix + dz * riz;
     const absLat = Math.abs(lateralOffset);
-    const onRoad = absLat <= sample.halfRoad + CURB_WIDTH;
-    const onKerb = absLat > sample.halfRoad - 0.35 && absLat <= sample.halfRoad + CURB_WIDTH + 0.5;
+    const onRoad = absLat <= halfRoad + CURB_WIDTH;
+    const onKerb = absLat > halfRoad - 0.35 && absLat <= halfRoad + CURB_WIDTH + 0.5;
+
+    const interpSample = {
+      index: bestIdx,
+      x: cx,
+      y: cy,
+      z: cz,
+      fx,
+      fz,
+      rx: rix,
+      rz: riz,
+      heading,
+      halfRoad,
+      wallLeft,
+      wallRight
+    };
 
     return {
-      sample,
+      sample: interpSample,
       sampleIndex: bestIdx,
-      progress: bestIdx / SAMPLES,
+      progress: (bestIdx + t) / SAMPLES,
       lateralOffset,
       distanceFromCenter: Math.sqrt(bestDistSq),
       onRoad,
@@ -947,6 +1008,7 @@ export class CircuitTrack {
     const lat = trackInfo.lateralOffset;
     const limit = (lat >= 0 ? s.wallRight : s.wallLeft) - 1.35;
 
+    // Smoothly track road elevation without discrete stair-stepping
     car.y = s.y;
 
     if (Math.abs(lat) <= limit) return null;
@@ -954,19 +1016,36 @@ export class CircuitTrack {
     const sign = lat > 0 ? 1 : -1;
     const penetration = Math.abs(lat) - limit;
 
-    car.x -= s.rx * sign * penetration;
-    car.z -= s.rz * sign * penetration;
+    // Push car cleanly away from barrier with small anti-stick clearance
+    car.x -= s.rx * sign * (penetration + 0.14);
+    car.z -= s.rz * sign * (penetration + 0.14);
 
+    // Decompose velocity into wall tangent (forward along track) & outward normal
+    const vTan = car.vx * s.fx + car.vz * s.fz;
     const vOut = (car.vx * s.rx + car.vz * s.rz) * sign;
-    let impactSpeed = 0;
-    if (vOut > 0) {
-      impactSpeed = vOut;
-      car.vx -= s.rx * sign * vOut * 1.18;
-      car.vz -= s.rz * sign * vOut * 1.18;
-      const scrub = impactSpeed > 12 ? 0.78 : 0.91;
-      car.vx *= scrub;
-      car.vz *= scrub;
+
+    const impactSpeed = Math.max(0, vOut);
+    // Clean gentle rebound inward so the car NEVER glues or gets wedged into walls
+    const reboundIn = Math.max(2.4, Math.min(11, impactSpeed * 0.32));
+    const keptTan = vTan * (impactSpeed > 14 ? 0.82 : 0.94);
+
+    car.vx = s.fx * keptTan - s.rx * sign * reboundIn;
+    car.vz = s.fz * keptTan - s.rz * sign * reboundIn;
+
+    // Gently deflect car nose away from the wall back along the track heading (unless reversing out)
+    let hDiff = s.heading - car.heading;
+    while (hDiff > Math.PI) hDiff -= Math.PI * 2;
+    while (hDiff < -Math.PI) hDiff += Math.PI * 2;
+    const noseIntoWall = (Math.sin(car.heading) * s.rx - Math.cos(car.heading) * s.rz) * sign;
+    if (noseIntoWall > 0.05 && (car.forwardSpeed ?? 0) >= -0.5) {
+      car.heading += hDiff * Math.min(0.48, 0.2 + noseIntoWall * 0.3);
+      car.angularVel *= 0.35;
     }
+
+    const cfx = Math.sin(car.heading);
+    const cfz = -Math.cos(car.heading);
+    car.speed = Math.hypot(car.vx, car.vz);
+    car.forwardSpeed = car.vx * cfx + car.vz * cfz;
 
     return {
       hit: true,

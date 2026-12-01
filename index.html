@@ -29,7 +29,7 @@
       <div class="badge">FORMULA 1 MULTIPLAYER</div>
       <h1 class="title">RACE<span>!</span></h1>
       <p class="subtitle">
-        24 real-world F1 circuits • 10 official teams • Choose your car inside the lobby.
+        24 real-world F1 circuits • 10 official teams • Real-time 15s stage voting.
       </p>
 
       <div class="section-box name-field">
@@ -41,23 +41,21 @@
       </div>
 
       <div class="entry-options">
-        <!-- Option A: Host / Create Lobby -->
         <div class="option-box host-box">
           <div class="option-top">
             <span class="role-tag host-role">HOST</span>
             <span class="option-head">CREATE A NEW LOBBY</span>
           </div>
-          <p class="option-desc">Generate a room code, pick the F1 circuit &amp; laps, and invite friends.</p>
+          <p class="option-desc">Generate a room code, set laps, manage drivers, and launch circuit voting.</p>
           <button id="create-lobby-btn" class="primary-btn">CREATE LOBBY</button>
         </div>
 
-        <!-- Option B: Join Lobby -->
         <div class="option-box guest-box">
           <div class="option-top">
             <span class="role-tag guest-role">JOIN</span>
             <span class="option-head">JOIN FRIEND'S LOBBY</span>
           </div>
-          <p class="option-desc">Type the 4-letter Room Code shared by the Host.</p>
+          <p class="option-desc">Enter the 4-letter Room Code shared by the Host.</p>
           <div class="join-row">
             <input id="input-room" type="text" maxlength="8" placeholder="ROOM CODE" />
             <button id="join-lobby-btn" class="join-action-btn">JOIN LOBBY</button>
@@ -75,35 +73,30 @@
     </div>
   </div>
 
-  <!-- 2. Pre-Race Lobby (Zero-Scroll Layout: Left Setup/Car Picker | Top-Right Always-Visible Drivers | Right 3D Car Showcase) -->
+  <!-- 2. Pre-Race Lobby (Car Selection + Laps + Always-Visible Players Dock with Host Kick + Front-Facing 3D Car Preview) -->
   <div id="lobby-screen" class="entry-layout hidden">
-    <!-- Left Sidebar -->
     <div class="lobby-sidebar anim-slide-left">
       <div class="lobby-header">
         <div>
-          <div class="badge">RACE! • LOBBY</div>
+          <div class="badge">RACE! • PRE-RACE LOBBY</div>
           <h2 class="lobby-title">ROOM <span id="lobby-room-code">----</span></h2>
         </div>
         <div class="lobby-header-actions">
           <div class="header-pill-row">
             <span class="status-tag" id="lobby-net-tag">CONNECTING</span>
-            <button id="lobby-gfx-btn" class="mini-copy-btn" title="Switch Graphics Quality for Low-End Laptops">GFX: BALANCED</button>
+            <button id="lobby-gfx-btn" class="mini-copy-btn" title="Switch Graphics Quality">GFX: BALANCED</button>
           </div>
           <button id="lobby-invite-btn" class="mini-copy-btn invite-accent">Copy Invite Link</button>
         </div>
       </div>
 
       <div class="lobby-scroll-body">
-        <!-- Section 01: Circuit & Laps -->
+        <!-- Section 01: Race Laps -->
         <div class="section-box">
-          <div class="section-step"><span class="step-num">01</span> CIRCUIT &amp; LAPS</div>
-          <div class="race-settings">
+          <div class="section-step"><span class="step-num">01</span> RACE FORMAT</div>
+          <div class="laps-row">
             <div class="input-group">
-              <label for="select-circuit">F1 CIRCUIT (24 OFFICIAL)</label>
-              <select id="select-circuit"></select>
-            </div>
-            <div class="input-group">
-              <label for="select-laps">LAPS</label>
+              <label for="select-laps">NUMBER OF LAPS</label>
               <select id="select-laps">
                 <option value="1">1 Lap</option>
                 <option value="2">2 Laps</option>
@@ -114,18 +107,9 @@
                 <option value="20">20 Laps</option>
               </select>
             </div>
-          </div>
-
-          <div class="circuit-preview-panel">
-            <canvas id="circuit-preview" width="176" height="104"></canvas>
-            <div class="circuit-preview-meta">
-              <div class="circuit-country" id="cp-country">Italy (Monza)</div>
-              <div class="circuit-name" id="cp-name">Autodromo Nazionale Monza</div>
-              <div class="circuit-specs">
-                <span id="cp-length">5.793 km</span>
-                <span id="cp-turns">11 Turns</span>
-                <span id="cp-laps">3 Laps</span>
-              </div>
+            <div class="vote-info-box">
+              <span class="vote-info-title">CIRCUIT VOTING</span>
+              <span class="vote-info-sub">15s live 3D stage vote starts after Host clicks Start Race!</span>
             </div>
           </div>
         </div>
@@ -137,7 +121,7 @@
         </div>
       </div>
 
-      <!-- Pinned Action Footer (Always visible without scrolling!) -->
+      <!-- Pinned Action Footer -->
       <div class="lobby-footer">
         <div class="lobby-actions">
           <button id="lobby-ready-btn" class="secondary-btn">READY UP</button>
@@ -150,9 +134,8 @@
       </div>
     </div>
 
-    <!-- Right Open Stage: 3D Car Showcase + ALWAYS-VISIBLE Drivers Dock -->
+    <!-- Right Open Stage: Front-Facing 3D Car Preview + Always-Visible Drivers Dock -->
     <div id="car-preview-stage" class="car-preview-stage">
-      <!-- Top-Right Always-Visible Players in Lobby Dock -->
       <div class="lobby-drivers-dock anim-slide-right">
         <div class="dock-header">
           <span class="dock-live-dot"></span>
@@ -162,7 +145,6 @@
         <div id="lobby-toast" class="lobby-toast hidden"></div>
       </div>
 
-      <!-- Bottom-Right Active Car Preview Badge -->
       <div class="car-preview-badge anim-enter">
         <span class="preview-team-bar" id="preview-team-bar"></span>
         <div>
@@ -170,6 +152,46 @@
           <div class="preview-team-name" id="preview-team-name">Scuderia Ferrari</div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 2b. Tekken / Naruto Style 15-Second Real-Time 3D Circuit Voting Screen -->
+  <div id="vote-screen" class="vote-layout hidden">
+    <!-- Top Floating Header over Open Rotating 3D Circuit -->
+    <div class="vote-top-bar anim-hud-in">
+      <div class="vote-circuit-info">
+        <span class="badge">STAGE SELECT • 3D PREVIEW</span>
+        <div class="vote-preview-country" id="vote-preview-country">ITALY (MONZA)</div>
+        <div class="vote-preview-name" id="vote-preview-name">Autodromo Nazionale Monza</div>
+        <div class="circuit-specs">
+          <span id="vote-preview-length">5.793 km</span>
+          <span id="vote-preview-turns">11 Turns</span>
+          <span id="vote-preview-laps">3 Laps</span>
+        </div>
+      </div>
+
+      <div class="vote-timer-box" id="vote-timer-box">
+        <div class="vote-timer-label">VOTE CIRCUIT</div>
+        <div class="vote-timer-num" id="vote-timer-num">15</div>
+        <div class="vote-timer-track">
+          <div class="vote-timer-fill" id="vote-timer-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Winner Lock Reveal Banner -->
+    <div id="vote-winner-banner" class="vote-winner-banner hidden">
+      <div class="badge">CIRCUIT LOCKED</div>
+      <div class="vote-winner-title" id="vote-winner-title">MONZA</div>
+    </div>
+
+    <!-- Bottom Tekken/Naruto-Style 24-Stage Voting Grid -->
+    <div class="vote-grid-dock anim-hud-up">
+      <div class="vote-grid-head">
+        <span>CLICK ANY F1 CIRCUIT TO VOTE (LIVE 3D ROTATING PREVIEW ABOVE)</span>
+        <span id="vote-status-count">0 VOTES CAST</span>
+      </div>
+      <div id="vote-grid" class="vote-grid"></div>
     </div>
   </div>
 
@@ -196,7 +218,6 @@
       <h2 class="lobby-title finish-headline" id="finish-headline">P1 • WINNER!</h2>
       <p class="subtitle" id="finish-circuit-name">Autodromo Nazionale Monza</p>
 
-      <!-- Live Top-3 Podium Stage (Animated sequential rise!) -->
       <div class="podium-stage" id="podium-stage">
         <div class="podium-slot p2">
           <div class="podium-driver" id="pod-2-driver">—</div>
@@ -262,7 +283,7 @@
       </div>
 
       <div class="top-actions">
-        <button id="btn-gfx" class="icon-btn" title="Graphics Quality: PERF / BALANCED / HIGH">BAL</button>
+        <button id="btn-gfx" class="icon-btn" title="Graphics Quality">BAL</button>
         <button id="btn-line" class="icon-btn active-toggle" title="Toggle F1 Racing Line (L)">LINE</button>
         <button id="btn-music" class="icon-btn active-toggle" title="Toggle F1 Music (B)">BGM</button>
         <button id="btn-audio" class="icon-btn active-toggle" title="Toggle SFX (M)">SFX</button>
@@ -281,7 +302,6 @@
 
     <div id="bank-toast" class="bank-toast"></div>
 
-    <!-- Bottom-Right Formula 1 Telemetry Speedometer -->
     <div class="hud-bottom-right anim-hud-up">
       <div class="f1-dash">
         <div class="rpm-leds" id="rpm-leds"></div>

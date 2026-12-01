@@ -174,107 +174,155 @@ export class SoundEngine {
     this._startF1MusicSequencer();
   }
 
-  // ==================== 3. DRIVING F1 GRAND PRIX MUSIC ====================
+  // ==================== 3. EPIC F1 BROADCAST ORCHESTRAL-BRASS THEME ====================
   _startF1MusicSequencer() {
     if (this.musicTimer) return;
-    const stepMs = 113.6;
+    // 124 BPM epic F1 broadcast pulse (16th note = 121ms, 64-step 4-bar phrase in E minor)
+    const stepMs = 121;
 
-    const bassNotes = [
-      73.42, 73.42, 146.83, 73.42, 73.42, 146.83, 87.31, 73.42,
-      58.27, 58.27, 116.54, 58.27, 58.27, 116.54, 65.41, 58.27,
-      65.41, 65.41, 130.81, 65.41, 65.41, 130.81, 73.42, 65.41,
-      55.00, 55.00, 110.00, 55.00, 65.41, 65.41, 82.41, 82.41
+    // Driving cello/string spiccato ostinato (Em -> C -> G -> D | Em -> C -> Am -> B)
+    const bassRoots = [
+      82.41, 82.41, 164.81, 82.41, 123.47, 82.41, 164.81, 123.47, // Bar 1: Em (E2 - E3 - B2)
+      65.41, 65.41, 130.81, 65.41, 98.00, 65.41, 130.81, 98.00,   // Bar 2: C  (C2 - C3 - G2)
+      98.00, 98.00, 196.00, 98.00, 146.83, 98.00, 196.00, 146.83, // Bar 3: G  (G2 - G3 - D3)
+      73.42, 73.42, 146.83, 73.42, 110.00, 73.42, 146.83, 123.47, // Bar 4: D  (D2 - D3 - A2)
+      82.41, 82.41, 164.81, 82.41, 123.47, 82.41, 164.81, 123.47, // Bar 5: Em
+      65.41, 65.41, 130.81, 65.41, 98.00, 65.41, 130.81, 98.00,   // Bar 6: C
+      110.00, 110.00, 220.00, 110.00, 164.81, 110.00, 196.00, 164.81, // Bar 7: Am
+      123.47, 123.47, 246.94, 123.47, 185.00, 146.83, 123.47, 110.00  // Bar 8: B turnaround
     ];
 
-    const leadNotes = [
-      293.66, 0, 0, 349.23, 0, 0, 440.00, 0,
-      392.00, 0, 349.23, 0, 329.63, 0, 0, 0,
-      293.66, 0, 0, 349.23, 0, 0, 523.25, 0,
-      440.00, 0, 392.00, 0, 440.00, 0, 0, 0
+    // Soaring heroic F1 French Horn / Brass Theme melody (0 = sustain/rest)
+    const brassMelody = [
+      329.63, 0, 0, 0, 493.88, 0, 440.00, 0,    // E4 -> B4 -> A4 (heroic rising 5th!)
+      392.00, 0, 0, 0, 329.63, 0, 293.66, 0,    // G4 -> E4 -> D4
+      392.00, 0, 0, 440.00, 493.88, 0, 0, 0,    // G4 -> A4 -> B4
+      587.33, 0, 0, 493.88, 440.00, 0, 0, 0,    // D5 -> B4 -> A4
+      329.63, 0, 0, 0, 493.88, 0, 523.25, 0,    // E4 -> B4 -> C5 (dramatic minor 6th!)
+      587.33, 0, 0, 523.25, 493.88, 0, 440.00, 0, // D5 -> C5 -> B4 -> A4
+      440.00, 0, 493.88, 0, 523.25, 0, 0, 0,    // A4 -> B4 -> C5
+      493.88, 0, 0, 0, 369.99, 0, 493.88, 0     // B4 -> F#4 -> B4 resolve
+    ];
+
+    // Sustained orchestral string pad chords triggered every 8 steps (half-bar)
+    const stringChords = [
+      [164.81, 196.00, 246.94], // Em
+      [130.81, 164.81, 196.00], // C
+      [196.00, 246.94, 293.66], // G
+      [146.83, 185.00, 220.00], // D
+      [164.81, 196.00, 246.94], // Em
+      [130.81, 164.81, 196.00], // C
+      [220.00, 261.63, 329.63], // Am
+      [123.47, 185.00, 246.94]  // B
     ];
 
     this.musicTimer = setInterval(() => {
       if (!this.initialized || !this.musicEnabled || !this.ctx || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
-      const idx = this.musicStep % 32;
+      const idx = this.musicStep % 64;
       this.musicStep++;
 
-      const bf = bassNotes[idx];
+      // 1) Sweeping Orchestral String Pad (every 8 steps)
+      if (idx % 8 === 0) {
+        const chord = stringChords[Math.floor(idx / 8) % stringChords.length];
+        for (const freq of chord) {
+          const padOsc = this.ctx.createOscillator();
+          const padFilt = this.ctx.createBiquadFilter();
+          const padGain = this.ctx.createGain();
+          padOsc.type = 'sawtooth';
+          padOsc.frequency.setValueAtTime(freq, now);
+          padFilt.type = 'lowpass';
+          padFilt.frequency.setValueAtTime(620, now);
+          padFilt.frequency.linearRampToValueAtTime(1050, now + 0.55);
+          padGain.gain.setValueAtTime(0.002, now);
+          padGain.gain.linearRampToValueAtTime(0.055, now + 0.16);
+          padGain.gain.exponentialRampToValueAtTime(0.002, now + 0.96);
+          padOsc.connect(padFilt);
+          padFilt.connect(padGain);
+          padGain.connect(this.musicBus);
+          padOsc.start(now);
+          padOsc.stop(now + 0.98);
+        }
+      }
+
+      // 2) Driving Cello Spiccato 16th-Note Ostinato
+      const bf = bassRoots[idx];
       const bOsc = this.ctx.createOscillator();
       const bFilt = this.ctx.createBiquadFilter();
       const bGain = this.ctx.createGain();
       bOsc.type = 'sawtooth';
       bOsc.frequency.setValueAtTime(bf, now);
       bFilt.type = 'lowpass';
-      bFilt.frequency.setValueAtTime(idx % 4 === 0 ? 780 : 480, now);
-      bGain.gain.setValueAtTime(idx % 4 === 0 ? 0.22 : 0.14, now);
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
+      const accent = idx % 4 === 0;
+      bFilt.frequency.setValueAtTime(accent ? 860 : 520, now);
+      bGain.gain.setValueAtTime(accent ? 0.2 : 0.12, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       bOsc.connect(bFilt);
       bFilt.connect(bGain);
       bGain.connect(this.musicBus);
       bOsc.start(now);
-      bOsc.stop(now + 0.11);
+      bOsc.stop(now + 0.115);
 
-      const lf = leadNotes[idx];
+      // 3) Heroic French Horn / Brass Fanfare Melody
+      const lf = brassMelody[idx];
       if (lf > 0) {
-        const lOsc = this.ctx.createOscillator();
-        const lOsc2 = this.ctx.createOscillator();
-        const lFilt = this.ctx.createBiquadFilter();
-        const lGain = this.ctx.createGain();
-        lOsc.type = 'sawtooth';
-        lOsc2.type = 'triangle';
-        lOsc.frequency.setValueAtTime(lf, now);
-        lOsc2.frequency.setValueAtTime(lf * 1.004, now);
-        lFilt.type = 'lowpass';
-        lFilt.frequency.setValueAtTime(1450, now);
-        lGain.gain.setValueAtTime(0.005, now);
-        lGain.gain.linearRampToValueAtTime(0.14, now + 0.03);
-        lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-        lOsc.connect(lFilt);
-        lOsc2.connect(lFilt);
-        lFilt.connect(lGain);
-        lGain.connect(this.musicBus);
-        lOsc.start(now);
-        lOsc2.start(now);
-        lOsc.stop(now + 0.36);
-        lOsc2.stop(now + 0.36);
+        const horn1 = this.ctx.createOscillator();
+        const horn2 = this.ctx.createOscillator();
+        const hornFilt = this.ctx.createBiquadFilter();
+        const hornGain = this.ctx.createGain();
+        horn1.type = 'sawtooth';
+        horn2.type = 'triangle';
+        horn1.frequency.setValueAtTime(lf, now);
+        horn2.frequency.setValueAtTime(lf * 0.5, now); // Warm lower octave brass body
+        hornFilt.type = 'lowpass';
+        hornFilt.frequency.setValueAtTime(480, now);
+        hornFilt.frequency.exponentialRampToValueAtTime(1900, now + 0.09);
+        hornFilt.frequency.exponentialRampToValueAtTime(750, now + 0.42);
+        hornGain.gain.setValueAtTime(0.005, now);
+        hornGain.gain.linearRampToValueAtTime(0.16, now + 0.045);
+        hornGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+        horn1.connect(hornFilt);
+        horn2.connect(hornFilt);
+        hornFilt.connect(hornGain);
+        hornGain.connect(this.musicBus);
+        horn1.start(now);
+        horn2.start(now);
+        horn1.stop(now + 0.46);
+        horn2.stop(now + 0.46);
       }
 
-      if (idx % 4 === 0) {
-        const kOsc = this.ctx.createOscillator();
-        const kGain = this.ctx.createGain();
-        kOsc.type = 'sine';
-        kOsc.frequency.setValueAtTime(125, now);
-        kOsc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
-        kGain.gain.setValueAtTime(0.32, now);
-        kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-        kOsc.connect(kGain);
-        kGain.connect(this.musicBus);
-        kOsc.start(now);
-        kOsc.stop(now + 0.13);
+      // 4) Cinematic Orchestral Timpani & Taiko Hits
+      if (idx % 8 === 0 || idx % 8 === 3 || idx % 8 === 6) {
+        const tOsc = this.ctx.createOscillator();
+        const tGain = this.ctx.createGain();
+        tOsc.type = 'sine';
+        const hitStart = idx % 8 === 0 ? 115 : 95;
+        tOsc.frequency.setValueAtTime(hitStart, now);
+        tOsc.frequency.exponentialRampToValueAtTime(46, now + 0.14);
+        tGain.gain.setValueAtTime(idx % 8 === 0 ? 0.34 : 0.2, now);
+        tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        tOsc.connect(tGain);
+        tGain.connect(this.musicBus);
+        tOsc.start(now);
+        tOsc.stop(now + 0.2);
       }
 
-      if (idx % 8 === 4 || idx % 2 === 1) {
+      // 5) Orchestral Snare March & Turnaround Rolls
+      const isRoll = idx >= 60 || idx === 28 || idx === 30;
+      if (idx % 8 === 4 || isRoll) {
         const nSrc = this.ctx.createBufferSource();
         nSrc.buffer = this.noiseBuffer;
         const nFilt = this.ctx.createBiquadFilter();
         const nGain = this.ctx.createGain();
-        if (idx % 8 === 4) {
-          nFilt.type = 'bandpass';
-          nFilt.frequency.setValueAtTime(1100, now);
-          nGain.gain.setValueAtTime(0.15, now);
-          nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-        } else {
-          nFilt.type = 'highpass';
-          nFilt.frequency.setValueAtTime(5500, now);
-          nGain.gain.setValueAtTime(0.045, now);
-          nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-        }
+        nFilt.type = 'bandpass';
+        nFilt.frequency.setValueAtTime(isRoll ? 1600 : 1200, now);
+        nGain.gain.setValueAtTime(isRoll ? 0.11 : 0.16, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
         nSrc.connect(nFilt);
         nFilt.connect(nGain);
         nGain.connect(this.musicBus);
         nSrc.start(now);
-        nSrc.stop(now + 0.12);
+        nSrc.stop(now + 0.11);
       }
     }, stepMs);
   }
