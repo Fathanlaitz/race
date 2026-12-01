@@ -134,6 +134,12 @@ const SHARED = {
   })(),
   debrisGeo: new THREE.BoxGeometry(0.22, 0.04, 0.16),
   sparkGeo: new THREE.BoxGeometry(0.07, 0.07, 0.42),
+  nitroFlameGeo: (() => {
+    const g = new THREE.ConeGeometry(0.14, 1.35, 8);
+    g.rotateX(Math.PI / 2);
+    g.translate(0, 0, 0.68);
+    return g;
+  })(),
   // Glossy / Satin Phong materials (fast GPU cost, high visual sheen!)
   carbonMat: new THREE.MeshPhongMaterial({ color: 0x1a1d24, specular: 0x3b4252, shininess: 38 }),
   tireMat: new THREE.MeshPhongMaterial({ color: 0x16181d, specular: 0x262930, shininess: 14 }),
@@ -142,6 +148,7 @@ const SHARED = {
   pirelliRedMat: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   visorMat: new THREE.MeshPhongMaterial({ color: 0x0b1020, specular: 0x93c5fd, shininess: 120 }),
   sparkMat: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+  nitroFlameMat: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 }),
   skidMat: new THREE.MeshBasicMaterial({
     color: 0x111317,
     transparent: true,
@@ -336,7 +343,10 @@ export class CarModel {
     const visorMesh = new THREE.Mesh(merged.visor, SHARED.visorMat);
     const rainLight = new THREE.Mesh(SHARED.rainLight, this.rainLightMat);
     rainLight.position.set(0, 0.36, 2.28);
-    this.bodyPivot.add(primaryMesh, secondaryMesh, carbonMesh, chromeMesh, visorMesh, rainLight);
+    this.nitroFlame = new THREE.Mesh(SHARED.nitroFlameGeo, SHARED.nitroFlameMat);
+    this.nitroFlame.position.set(0, 0.44, 2.3);
+    this.nitroFlame.visible = false;
+    this.bodyPivot.add(primaryMesh, secondaryMesh, carbonMesh, chromeMesh, visorMesh, rainLight, this.nitroFlame);
 
     // 4 Smooth Open-Wheel Pirelli F1 Slick Tires
     const wheelSpecs = [
@@ -519,6 +529,15 @@ export class CarModel {
 
     this.rainLightMat.color.setHex(state.braking ? 0xff1e27 : 0x7f1d1d);
 
+    if (this.nitroFlame) {
+      const firing = Boolean(state.nitroActive);
+      this.nitroFlame.visible = firing;
+      if (firing) {
+        const pulse = 0.85 + Math.random() * 0.45;
+        this.nitroFlame.scale.set(0.9 + Math.random() * 0.25, 0.9 + Math.random() * 0.25, pulse);
+      }
+    }
+
     if (this.isRemote) return;
 
     const recoilDecay = Math.exp(-11 * dt);
@@ -532,14 +551,14 @@ export class CarModel {
     this.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.bodyPivot.rotation.x, targetPitch, dt * 10) + this.crashRecoilX;
     this.bodyPivot.rotation.y = this.crashYawJolt;
 
-    const hardBrakeLockup = state.braking && state.speed > 18;
+    const hardBrakeLockup = (state.braking && state.speed > 18) || (state.handbraking && state.speed > 9);
     const offRoadDust = !onRoad && state.speed > 10;
     const highGScrub = tireScrub > 0.28 && state.speed > 20;
 
     if (hardBrakeLockup || offRoadDust || highGScrub) {
       const cosH = Math.cos(state.heading);
       const sinH = Math.sin(state.heading);
-      const smokeOffsets = hardBrakeLockup
+      const smokeOffsets = (state.braking && !state.handbraking)
         ? [{ lx: -1.04, lz: -1.65 }, { lx: 1.04, lz: -1.65 }]
         : [{ lx: -1.08, lz: 1.65 }, { lx: 1.08, lz: 1.65 }];
 

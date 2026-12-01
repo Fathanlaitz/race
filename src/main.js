@@ -9,6 +9,7 @@ import { CameraRig } from './game/CameraRig.js';
 import { BackgroundLoop } from './game/BackgroundLoop.js';
 import { SpeedMotionBlur } from './fx/SpeedMotionBlur.js';
 import { SoundEngine } from './audio/SoundEngine.js';
+import { VoiceChat } from './audio/VoiceChat.js';
 import { HUD } from './ui/HUD.js';
 import { MultiplayerClient } from './net/MultiplayerClient.js';
 
@@ -83,6 +84,9 @@ const carPhysics = new CarPhysics();
 const cameraRig = new CameraRig(camera);
 const sound = new SoundEngine();
 const hud = new HUD();
+const voice = new VoiceChat({
+  onStatusChange: (status) => hud.setVoiceState(status)
+});
 hud.initMinimap(track.samples);
 hud.updateCarPreviewBadge(selectedTeamId);
 hud.setGfxLabel(gfxMode);
@@ -159,15 +163,18 @@ let checkpointMask = 0;
 let lastProgress = 0;
 let raceFinished = false;
 let myFinishTime = null;
+let wrongWayTimer = 0;
 
 placeCarOnGrid(0);
 
-// Pure F1 Grip Input State
+// F1 Input State (WASD/Arrows + Shift Nitro + Space Handbrake)
 const input = {
   forward: false,
   backward: false,
   left: false,
-  right: false
+  right: false,
+  nitro: false,
+  handbrake: false
 };
 
 function getMyId() {
@@ -400,6 +407,8 @@ function beginRaceCountdown(gridSlot = 0) {
     raceFinished = false;
     myFinishTime = null;
     lastCountdownLit = 0;
+    wrongWayTimer = 0;
+    hud.setWrongWay(false);
 
     placeCarOnGrid(gridSlot);
 
@@ -474,6 +483,9 @@ const mp = new MultiplayerClient({
     if (data.circuitId) applyCircuitChange(data.circuitId);
     if (data.totalLaps) totalLaps = data.totalLaps;
 
+    voice.attachPeer(mp.peer, mp.peer?.id);
+    voice.syncPlayers(lobbyPlayers, mp.playerId);
+
     const url = new URL(window.location.href);
     url.searchParams.set('room', currentRoom);
     window.history.replaceState({}, '', url);
@@ -497,6 +509,7 @@ const mp = new MultiplayerClient({
     clearVoteRevealTimer();
     soloVoteActive = false;
     setAerialViewMode(false);
+    voice.stopAll();
     clearRemoteCars();
     lobbyPlayers = [];
     isReady = false;
@@ -517,6 +530,7 @@ const mp = new MultiplayerClient({
     knownLobbyIds = new Set(incoming.map((p) => p.id));
 
     lobbyPlayers = incoming;
+    voice.syncPlayers(lobbyPlayers, mp.playerId);
     if (data.circuitId && data.circuitId !== selectedCircuitId && phase === 'lobby') {
       applyCircuitChange(data.circuitId);
     }
@@ -550,6 +564,7 @@ const mp = new MultiplayerClient({
   },
   onRaceStart: (data) => {
     lobbyPlayers = data.players || [];
+    voice.syncPlayers(lobbyPlayers, mp.playerId);
     if (data.totalLaps) totalLaps = data.totalLaps;
     const winnerId = data.winnerCircuitId || data.circuitId || selectedCircuitId;
     const myGrid = data.gridOrder?.find((g) => g.id === mp.playerId);
@@ -591,6 +606,7 @@ const mp = new MultiplayerClient({
     }
     if (data.players) lobbyPlayers = data.players;
     knownLobbyIds = new Set(lobbyPlayers.map((p) => p.id));
+    voice.syncPlayers(lobbyPlayers, mp.playerId);
 
     if (phase === 'lobby') {
       syncLobbyCarsOnGrid(lobbyPlayers);
@@ -633,6 +649,7 @@ const mp = new MultiplayerClient({
 
       clearRemoteCars();
       lobbyPlayers = [];
+      voice.stopAll();
 
       if (phase === 'voting' || phase === 'vote_reveal') {
         clearVoteRevealTimer();
@@ -669,8 +686,8 @@ function syncSnapshot(players) {
       model.root.visible = phase !== 'voting' && phase !== 'vote_reveal';
       entry = {
         model,
-        cur: { x: p.x, y: p.y || 0, z: p.z, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking },
-        target: { x: p.x, y: p.y || 0, z: p.z, vx: pvx, vz: pvz, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking, finished: Boolean(p.finished) },
+        cur: { x: p.x, y: p.y || 0, z: p.z, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking, nitroActive: Boolean(p.nitroActive) },
+        target: { x: p.x, y: p.y || 0, z: p.z, vx: pvx, vz: pvz, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking, nitroActive: Boolean(p.nitroActive), finished: Boolean(p.finished) },
         lastRawX: p.x,
         lastRawZ: p.z,
         lastUpdateMs: now,
@@ -689,6 +706,7 @@ function syncSnapshot(players) {
         entry.target.speed = p.speed;
         entry.target.steer = p.steer;
         entry.target.braking = Boolean(p.braking);
+        entry.target.nitroActive = Boolean(p.nitroActive);
         entry.target.finished = Boolean(p.finished);
         entry.lastRawX = p.x;
         entry.lastRawZ = p.z;
@@ -759,6 +777,8 @@ function resetToNearestTrack() {
   carPhysics.angularVel = 0;
   carPhysics.steerAngle = 0;
   lastSampleIndex = info.sampleIndex;
+  wrongWayTimer = 0;
+  hud.setWrongWay(false);
 }
 
 function handleCrashImpact(contactX, contactY, contactZ, normalX, normalZ, impactSpeed) {
@@ -830,6 +850,29 @@ function toggleRacingLine() {
   hud.setLineIcon(racingLineOn);
 }
 
+async function handleToggleVoice() {
+  sound.init();
+  sound.playUiClick();
+  if (!mp.connected) {
+    const msg = 'Join or create an online lobby to use Proximity Voice Chat!';
+    if (phase === 'lobby') hud.showLobbyToast(msg);
+    else hud.showToast(msg);
+    return;
+  }
+  voice.attachPeer(mp.peer, mp.peer?.id);
+  voice.syncPlayers(lobbyPlayers, mp.playerId);
+  const res = await voice.toggleVoice();
+  const msg = !res.enabled
+    ? 'Voice Chat turned OFF'
+    : !res.hasMic
+      ? 'Mic unavailable — Listen-only Proximity Voice ON'
+      : res.muted
+        ? 'Microphone MUTED (you can still hear nearby drivers)'
+        : 'Proximity Voice Chat LIVE!';
+  if (phase === 'lobby') hud.showLobbyToast(msg);
+  else hud.showToast(msg);
+}
+
 // Keyboard listeners
 const keyMap = {
   KeyW: 'forward',
@@ -839,7 +882,10 @@ const keyMap = {
   KeyA: 'left',
   ArrowLeft: 'left',
   KeyD: 'right',
-  ArrowRight: 'right'
+  ArrowRight: 'right',
+  ShiftLeft: 'nitro',
+  ShiftRight: 'nitro',
+  Space: 'handbrake'
 };
 
 window.addEventListener('keydown', (e) => {
@@ -847,7 +893,7 @@ window.addEventListener('keydown', (e) => {
 
   const action = keyMap[e.code];
   if (action) {
-    if (e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     input[action] = true;
   }
 
@@ -859,6 +905,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     sound.init();
     hud.setAudioIcon(sound.toggleSfx());
+    return;
+  }
+  if (e.code === 'KeyT') {
+    handleToggleVoice();
     return;
   }
 
@@ -883,6 +933,8 @@ window.addEventListener('blur', () => {
   input.backward = false;
   input.left = false;
   input.right = false;
+  input.nitro = false;
+  input.handbrake = false;
 });
 
 // Team Picker inside Lobby (live front-facing 3D car preview updates instantly with smooth sweep!)
@@ -916,6 +968,8 @@ function cycleGfxPreset() {
 
 document.getElementById('lobby-gfx-btn').addEventListener('click', cycleGfxPreset);
 document.getElementById('btn-gfx').addEventListener('click', cycleGfxPreset);
+document.getElementById('lobby-voice-btn').addEventListener('click', handleToggleVoice);
+document.getElementById('btn-voice').addEventListener('click', handleToggleVoice);
 
 // 1a. CREATE LOBBY (as Host with auto-generated room code)
 document.getElementById('create-lobby-btn').addEventListener('click', () => {
@@ -1001,6 +1055,7 @@ document.getElementById('lobby-leave-btn').addEventListener('click', () => {
   if (hud.isTransitioning) return;
   clearVoteRevealTimer();
   soloVoteActive = false;
+  voice.stopAll();
   mp.disconnect();
   clearRemoteCars();
   lobbyPlayers = [];
@@ -1082,6 +1137,8 @@ bindTouchButton('touch-left', 'left');
 bindTouchButton('touch-right', 'right');
 bindTouchButton('touch-gas', 'forward');
 bindTouchButton('touch-brake', 'backward');
+bindTouchButton('touch-nitro', 'nitro');
+bindTouchButton('touch-handbrake', 'handbrake');
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -1183,6 +1240,7 @@ function updateRemoteCars(dt) {
     entry.cur.speed = entry.target.speed;
     entry.cur.steer = entry.target.steer;
     entry.cur.braking = entry.target.braking;
+    entry.cur.nitroActive = entry.target.nitroActive;
 
     entry.model.updateVisuals(entry.cur, dt);
   }
@@ -1191,6 +1249,7 @@ function updateRemoteCars(dt) {
 // Real-Time Simulation Step (runs in BOTH foreground & background tabs!)
 let soloLbTimer = 0;
 let soundUpdateTimer = 0;
+let voiceProxTimer = 0;
 let lastOnRoad = true;
 
 function onSimulationTick(dt) {
@@ -1293,10 +1352,28 @@ function onSimulationTick(dt) {
     resolveCarToCarCollisions();
 
     const brakeScrub = carPhysics.braking && carPhysics.speed > 18 ? Math.min(1, carPhysics.speed / 55) : 0;
+    const handbrakeScrub = carPhysics.handbraking && carPhysics.speed > 10 ? 0.95 : 0;
     const cornerScrub = Math.abs(carPhysics.steerAngle) > 0.65 && carPhysics.speed > 34
       ? Math.min(0.8, (carPhysics.speed - 32) / 45)
       : 0;
-    tireScrub = Math.max(brakeScrub, cornerScrub);
+    tireScrub = Math.max(brakeScrub, handbrakeScrub, cornerScrub);
+
+    // Wrong-Way Detection -> Big flashing top alert + Auto-Reset after 5 seconds!
+    const headingDot = Math.sin(carPhysics.heading) * trackInfo.sample.fx
+      - Math.cos(carPhysics.heading) * trackInfo.sample.fz;
+    if (headingDot < -0.35 && raceTimeSec > 2.0) {
+      wrongWayTimer += dt;
+      if (wrongWayTimer >= 5.0) {
+        resetToNearestTrack();
+        hud.showToast('AUTO-RESET • FACING TRACK DIRECTION');
+        sound.playTone(620, 0.18);
+      } else if (wrongWayTimer >= 0.35) {
+        hud.setWrongWay(true, 5.0 - wrongWayTimer);
+      }
+    } else if (wrongWayTimer > 0) {
+      wrongWayTimer = 0;
+      hud.setWrongWay(false);
+    }
 
     updateLapProgress(trackInfo.progress, dt);
     cameraRig.update(carPhysics, dt, { onKerb: trackInfo.onKerb });
@@ -1312,6 +1389,7 @@ function onSimulationTick(dt) {
       speed: carPhysics.speed,
       steer: carPhysics.steerAngle,
       braking: carPhysics.braking,
+      nitroActive: carPhysics.nitroActive,
       lap: currentLap,
       progress: trackInfo.progress,
       raceProgress: currentRaceProg,
@@ -1348,6 +1426,13 @@ function onSimulationTick(dt) {
     sound.update(carPhysics, phase === 'racing', { onKerb: onKerbNow, tireScrub });
   }
 
+  // Update Proximity Voice Chat distance attenuation at ~15 Hz
+  voiceProxTimer += dt;
+  if (voiceProxTimer >= 0.066) {
+    voiceProxTimer = 0;
+    voice.updateProximity(carPhysics, remoteCars, phase === 'racing');
+  }
+
   const hideLine = phase !== 'racing' && phase !== 'countdown';
   track.updateRacingLineForSpeed(carPhysics.speed, lastSampleIndex, hideLine);
 }
@@ -1367,6 +1452,8 @@ function onRenderFrame() {
         forwardSpeed: carPhysics.forwardSpeed,
         throttleOn: input.forward,
         brakeOn: input.backward,
+        nitro: carPhysics.nitro,
+        nitroActive: carPhysics.nitroActive,
         lap: currentLap,
         totalLaps,
         raceTimeSec,

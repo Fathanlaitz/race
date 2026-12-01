@@ -605,14 +605,19 @@ export class SoundEngine {
     this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.045);
     this.engineGain.gain.setTargetAtTime(engAmp, now, 0.03);
 
-    // MGU-H / Turbocharger spool whistle
-    this.turboOsc.frequency.setTargetAtTime(1150 + rpmRatio * 2200 + gear * 90, now, 0.07);
-    this.turboGain.gain.setTargetAtTime(carState.accelerating ? 0.016 + rpmRatio * 0.028 : 0.006, now, 0.09);
+    // MGU-H / Turbocharger spool whistle + Nitro afterburner boost
+    const nitroBonus = carState.nitroActive ? 1 : 0;
+    this.turboOsc.frequency.setTargetAtTime(1150 + rpmRatio * 2200 + gear * 90 + nitroBonus * 750, now, 0.06);
+    this.turboGain.gain.setTargetAtTime(
+      carState.nitroActive ? 0.065 : (carState.accelerating ? 0.016 + rpmRatio * 0.028 : 0.006),
+      now,
+      0.08
+    );
 
-    // High-speed aero wind
+    // High-speed aero wind + nitro jet rush
     const windNorm = Math.max(0, (speedKmh - 85) / 235);
-    this.windFilter.frequency.setTargetAtTime(360 + windNorm * 980, now, 0.07);
-    this.windGain.gain.setTargetAtTime(windNorm * windNorm * 0.2, now, 0.07);
+    this.windFilter.frequency.setTargetAtTime(360 + windNorm * 980 + nitroBonus * 420, now, 0.07);
+    this.windGain.gain.setTargetAtTime(windNorm * windNorm * 0.2 + nitroBonus * 0.14, now, 0.07);
 
     // Tire scrub / braking lockup
     this.tireFilter.frequency.setTargetAtTime(1400 + tireScrub * 580, now, 0.04);

@@ -1855,6 +1855,107 @@ kbd {
   opacity: 0.9;
 }
 
+/* Big Flashing Wrong-Way Alert (positioned high at top-center, never covers road ahead!) */
+@keyframes wrongWayBlink {
+  0%, 100% { background: #dc2626; border-color: #ffffff; transform: translateX(-50%) scale(1); }
+  50% { background: #7f1d1d; border-color: #f59e0b; transform: translateX(-50%) scale(1.04); }
+}
+
+.wrong-way-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  padding: 10px 26px;
+  border-radius: 7px;
+  background: #dc2626;
+  border: 3px solid #ffffff;
+  text-align: center;
+  pointer-events: none;
+  animation: wrongWayBlink 0.55s ease-in-out infinite;
+}
+
+.wrong-way-title {
+  font-size: 1.65rem;
+  font-weight: 900;
+  letter-spacing: 2.5px;
+  color: #ffffff;
+  line-height: 1.05;
+}
+
+.wrong-way-sub {
+  margin-top: 3px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  color: #fef08a;
+}
+
+.icon-btn.voice-live,
+.mini-copy-btn.voice-live {
+  background: #16a34a;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+
+.icon-btn.voice-muted,
+.mini-copy-btn.voice-muted {
+  background: #b45309;
+  border-color: #f59e0b;
+  color: #ffffff;
+}
+
+/* Nitro Meter inside F1 Dash */
+.nitro-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #232730;
+}
+
+.nitro-lbl {
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 1.1px;
+  color: #38bdf8;
+}
+
+.nitro-track {
+  flex: 1;
+  height: 9px;
+  border-radius: 3px;
+  background: #232730;
+  overflow: hidden;
+}
+
+.nitro-fill {
+  width: 100%;
+  height: 100%;
+  background: #0ea5e9;
+  transition: width 0.06s linear;
+}
+
+.nitro-fill.firing {
+  background: #7dd3fc;
+}
+
+.nitro-pct {
+  font-size: 0.66rem;
+  font-weight: 900;
+  color: #e2e8f0;
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.touch-btn.nitro-touch {
+  background: #0284c7;
+  border-color: #38bdf8;
+}
+
 /* Live F1 Broadcast Standings Tower */
 .leaderboard {
   position: absolute;

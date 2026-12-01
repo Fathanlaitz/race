@@ -17,6 +17,9 @@ export class CarPhysics {
     this.lateralSpeed = 0;
     this.accelerating = false;
     this.braking = false;
+    this.handbraking = false;
+    this.nitroActive = false;
+    this.nitro = 100;
     this.distanceDriven = 0;
   }
 
@@ -33,25 +36,44 @@ export class CarPhysics {
     const throttle = input.forward ? 1 : 0;
     const brakeInput = input.backward ? 1 : 0;
     const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const handbrakeInput = Boolean(input.handbrake);
+    const wantNitro = Boolean(input.nitro) && !handbrakeInput && vForward >= -1;
 
-    this.accelerating = throttle > 0;
-    this.braking = brakeInput > 0 && vForward > 1;
+    this.handbraking = handbrakeInput;
+    this.nitroActive = wantNitro && this.nitro > 2.5;
+
+    if (this.nitroActive) {
+      this.nitro = Math.max(0, this.nitro - 32 * clampedDt);
+      if (this.nitro <= 0.1) this.nitroActive = false;
+    } else {
+      const regenRate = handbrakeInput ? 20 : 12;
+      this.nitro = Math.min(100, this.nitro + regenRate * clampedDt);
+    }
+
+    this.accelerating = throttle > 0 || this.nitroActive;
+    this.braking = (brakeInput > 0 && vForward > 1) || (handbrakeInput && vForward > 2);
 
     // Crisp F1 steering response
     const steerSpeed = steerInput !== 0 ? 10.5 : 13.0;
     this.steerAngle += (steerInput - this.steerAngle) * Math.min(1, steerSpeed * clampedDt);
 
-    // Pure F1 acceleration & carbon-ceramic braking (~315 km/h top speed on straights)
-    const maxSpeed = onRoad ? 88 : 54;
-    const accel = onRoad ? 44 : 26;
+    // Pure F1 acceleration & carbon-ceramic braking + Shift Nitro Boost (~389 km/h) + Space Handbrake
+    const baseMaxSpeed = onRoad ? 88 : 54;
+    const maxSpeed = this.nitroActive ? baseMaxSpeed + 20 : baseMaxSpeed;
+    const accel = (onRoad ? 44 : 26) + (this.nitroActive ? 36 : 0);
 
-    if (throttle > 0 && vForward < maxSpeed) {
-      // Slight aerodynamic curve near top speed
+    if ((throttle > 0 || this.nitroActive) && vForward < maxSpeed && !handbrakeInput) {
       const speedRatio = Math.max(0, vForward / maxSpeed);
-      vForward += accel * (1 - speedRatio * 0.42) * clampedDt;
+      vForward += accel * (1 - speedRatio * 0.4) * clampedDt;
     }
 
-    if (brakeInput > 0) {
+    if (handbrakeInput) {
+      if (vForward > 0.5) {
+        vForward = Math.max(0, vForward - 38 * clampedDt);
+      } else if (vForward < -0.5) {
+        vForward = Math.min(0, vForward + 38 * clampedDt);
+      }
+    } else if (brakeInput > 0) {
       if (vForward > 1.5) {
         vForward -= 68 * clampedDt;
       } else {
@@ -62,15 +84,15 @@ export class CarPhysics {
     // Aero drag & runoff resistance
     const drag = onRoad ? 0.24 : 0.85;
     vForward -= vForward * drag * clampedDt;
-    if (Math.abs(vForward) < 0.05 && throttle === 0 && brakeInput === 0) {
+    if (Math.abs(vForward) < 0.05 && throttle === 0 && brakeInput === 0 && !this.nitroActive) {
       vForward = 0;
     }
 
-    // High-downforce F1 cornering (pure grip, zero drift)
+    // High-downforce F1 cornering (tight grip normally; sharp rear-kick rotation on Space Handbrake!)
     const speedAbs = Math.hypot(this.vx, this.vz);
     const speedTurnFactor = Math.min(1, speedAbs / 10);
     const directionSign = vForward >= -0.2 ? 1 : -1;
-    const turnRate = 2.15 / (1 + speedAbs * 0.011);
+    const turnRate = (2.15 / (1 + speedAbs * 0.011)) * (handbrakeInput ? 1.42 : 1.0);
 
     const targetAngularVel = this.steerAngle * turnRate * speedTurnFactor * directionSign;
     this.angularVel += (targetAngularVel - this.angularVel) * Math.min(1, 14 * clampedDt);
@@ -81,8 +103,8 @@ export class CarPhysics {
     const nrx = Math.cos(this.heading);
     const nrz = Math.sin(this.heading);
 
-    // Strong F1 lateral downforce grip
-    const lateralGrip = onRoad ? 15.0 : 8.5;
+    // Lateral downforce grip (drops smoothly during Space Handbrake for controlled hairpin slides!)
+    const lateralGrip = handbrakeInput ? 3.2 : (onRoad ? 15.0 : 8.5);
     const inertiaForward = this.vx * nfx + this.vz * nfz;
     const inertiaLateral = this.vx * nrx + this.vz * nrz;
 

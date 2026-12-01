@@ -197,8 +197,9 @@ export class CameraRig {
     this.smoothRoll = THREE.MathUtils.lerp(this.smoothRoll, targetRoll, clampedDt * 8);
     this.camera.rotateZ(this.smoothRoll);
 
-    // Dynamic FOV sensation of speed (56 deg -> 74 deg at 315 km/h)
-    const targetFov = 56 + Math.min(carState.speed * 0.21, 18) + this.gLongitudinal * 1.6;
+    // Dynamic FOV sensation of speed (56 deg -> 74 deg at 315 km/h + extra Nitro punch!)
+    const nitroBoostFov = carState.nitroActive ? 6.5 : 0;
+    const targetFov = 56 + Math.min(carState.speed * 0.21, 18) + this.gLongitudinal * 1.6 + nitroBoostFov;
     this._setFovSmooth(targetFov, Math.min(1, clampedDt * 5.5));
   }
 }

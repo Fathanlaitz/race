@@ -103,6 +103,7 @@ export class MultiplayerClient {
 
       const hostState = {
         id: 'p1',
+        peerId: peer.id,
         name,
         teamId: teamId || 'ferrari',
         ready: false,
@@ -115,6 +116,7 @@ export class MultiplayerClient {
         speed: 0,
         steer: 0,
         braking: false,
+        nitroActive: false,
         lap: 1,
         progress: 0,
         raceProgress: 0,
@@ -222,6 +224,7 @@ export class MultiplayerClient {
 
       const state = {
         id: guestId,
+        peerId: String(data.peerId || conn.peer || ''),
         name: String(data.name || `Driver-${guestId}`).slice(0, 14),
         teamId: String(data.teamId || 'mercedes'),
         ready: false,
@@ -234,6 +237,7 @@ export class MultiplayerClient {
         speed: 0,
         steer: 0,
         braking: false,
+        nitroActive: false,
         lap: 1,
         progress: 0,
         raceProgress: 0,
@@ -284,6 +288,7 @@ export class MultiplayerClient {
       s.speed = Number(data.speed) || 0;
       s.steer = Number(data.steer) || 0;
       s.braking = Boolean(data.braking);
+      s.nitroActive = Boolean(data.nitroActive);
       s.lap = Number(data.lap) || 1;
       s.progress = Number(data.progress) || 0;
       s.raceProgress = Number(data.raceProgress) || 0;
@@ -440,7 +445,7 @@ export class MultiplayerClient {
       conn.on('open', () => {
         if (this.peer !== peer) return;
         this.connected = true;
-        conn.send({ type: 'join', name, teamId: teamId || 'mercedes' });
+        conn.send({ type: 'join', name, teamId: teamId || 'mercedes', peerId: peer.id });
       });
 
       conn.on('data', (data) => {
@@ -636,6 +641,7 @@ export class MultiplayerClient {
       speed: Math.round(state.speed * 10) / 10,
       steer: Math.round(state.steer * 100) / 100,
       braking: Boolean(state.braking),
+      nitroActive: Boolean(state.nitroActive),
       lap: state.lap,
       progress: Math.round(state.progress * 1000) / 1000,
       raceProgress: Math.round((state.raceProgress || 0) * 10000) / 10000,

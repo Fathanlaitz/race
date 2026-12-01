@@ -66,9 +66,9 @@
 
       <div class="controls-grid">
         <div class="ctrl-item"><kbd>W A S D</kbd> / <kbd>Arrows</kbd><span>Drive &amp; Steer</span></div>
-        <div class="ctrl-item"><kbd>V</kbd><span>Chase / T-Cam / Nose</span></div>
-        <div class="ctrl-item"><kbd>L</kbd><span>F1 Racing Line</span></div>
-        <div class="ctrl-item"><kbd>B</kbd> / <kbd>M</kbd><span>F1 Music / SFX</span></div>
+        <div class="ctrl-item"><kbd>SHIFT</kbd> / <kbd>SPACE</kbd><span>Nitro / Handbrake</span></div>
+        <div class="ctrl-item"><kbd>T</kbd><span>Proximity Voice Chat</span></div>
+        <div class="ctrl-item"><kbd>V</kbd> / <kbd>L</kbd> / <kbd>B</kbd><span>Cam / Line / Music</span></div>
       </div>
     </div>
   </div>
@@ -84,6 +84,7 @@
         <div class="lobby-header-actions">
           <div class="header-pill-row">
             <span class="status-tag" id="lobby-net-tag">CONNECTING</span>
+            <button id="lobby-voice-btn" class="mini-copy-btn" title="Toggle Proximity Voice Chat (T)">VOICE: OFF</button>
             <button id="lobby-gfx-btn" class="mini-copy-btn" title="Switch Graphics Quality">GFX: BALANCED</button>
           </div>
           <button id="lobby-invite-btn" class="mini-copy-btn invite-accent">Copy Invite Link</button>
@@ -303,6 +304,7 @@
       </div>
 
       <div class="top-actions">
+        <button id="btn-voice" class="icon-btn" title="Toggle Proximity Voice Chat (T)">MIC OFF</button>
         <button id="btn-gfx" class="icon-btn" title="Graphics Quality">BAL</button>
         <button id="btn-line" class="icon-btn active-toggle" title="Toggle F1 Racing Line (L)">LINE</button>
         <button id="btn-music" class="icon-btn active-toggle" title="Toggle F1 Music (B)">BGM</button>
@@ -314,6 +316,12 @@
     </div>
 
     <div id="crash-flash" class="crash-flash"></div>
+
+    <!-- Big Flashing Wrong-Way Alert (top-center, never blocks the road ahead!) -->
+    <div id="wrong-way-banner" class="wrong-way-banner hidden">
+      <div class="wrong-way-title">⚠ WRONG WAY!</div>
+      <div class="wrong-way-sub" id="wrong-way-timer">AUTO RESET IN 5s — TURN AROUND!</div>
+    </div>
 
     <div id="leaderboard" class="leaderboard anim-hud-in">
       <div class="lb-header-bar">
@@ -356,14 +364,22 @@
             </div>
           </div>
         </div>
+        <div class="nitro-row">
+          <span class="nitro-lbl">N2O</span>
+          <div class="nitro-track">
+            <div class="nitro-fill" id="hud-nitro-fill"></div>
+          </div>
+          <span class="nitro-pct" id="hud-nitro-pct">100%</span>
+        </div>
       </div>
     </div>
 
     <div class="hud-hints">
       <span><kbd>WASD</kbd> Drive</span>
+      <span><kbd>SHIFT</kbd> Nitro</span>
+      <span><kbd>SPACE</kbd> Handbrake</span>
+      <span><kbd>T</kbd> Voice</span>
       <span><kbd>V</kbd> Cam</span>
-      <span><kbd>L</kbd> Line</span>
-      <span><kbd>B</kbd> Music</span>
       <span><kbd>R</kbd> Reset</span>
     </div>
 
@@ -373,7 +389,9 @@
         <button class="touch-btn" id="touch-right">RIGHT</button>
       </div>
       <div class="touch-right">
-        <button class="touch-btn" id="touch-brake">BRAKE</button>
+        <button class="touch-btn" id="touch-handbrake">HB</button>
+        <button class="touch-btn nitro-touch" id="touch-nitro">N2O</button>
+        <button class="touch-btn" id="touch-brake">BRK</button>
         <button class="touch-btn gas" id="touch-gas">GAS</button>
       </div>
     </div>
