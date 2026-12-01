@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RACE! — Formula 1 Multiplayer</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <!-- 0. Intro Splash Screen -->
+  <div id="intro-splash" class="intro-splash">
+    <div class="intro-text">made with love by @fathanlaitz</div>
+  </div>
+
+  <!-- 0b. 2-Second Loading Screen Overlay -->
+  <div id="loading-screen" class="loading-screen hidden">
+    <div class="loading-title">LOADING</div>
+    <div class="loading-bar-track">
+      <div class="loading-bar-fill" id="loading-bar-fill"></div>
+    </div>
+    <div class="loading-credit">made with love by @fathanlaitz</div>
+  </div>
+
+  <div id="canvas-container"></div>
+
+  <!-- 1. Entry Screen: RACE! (Clearly Separated HOST vs JOIN Cards) -->
+  <div id="start-screen" class="overlay">
+    <div class="menu-card entry-card anim-enter">
+      <div class="badge">FORMULA 1 MULTIPLAYER</div>
+      <h1 class="title">RACE<span>!</span></h1>
+      <p class="subtitle">
+        24 real-world F1 circuits • 10 official teams • Choose your car inside the lobby.
+      </p>
+
+      <div class="section-box name-field">
+        <div class="section-step"><span class="step-num">01</span> DRIVER PROFILE</div>
+        <div class="input-group">
+          <label for="input-name">YOUR DRIVER NAME</label>
+          <input id="input-name" type="text" maxlength="14" placeholder="Enter your name" />
+        </div>
+      </div>
+
+      <div class="entry-options">
+        <!-- Option A: Host / Create Lobby -->
+        <div class="option-box host-box">
+          <div class="option-top">
+            <span class="role-tag host-role">HOST</span>
+            <span class="option-head">CREATE A NEW LOBBY</span>
+          </div>
+          <p class="option-desc">Generate a room code, pick the F1 circuit &amp; laps, and invite friends.</p>
+          <button id="create-lobby-btn" class="primary-btn">CREATE LOBBY</button>
+        </div>
+
+        <!-- Option B: Join Lobby -->
+        <div class="option-box guest-box">
+          <div class="option-top">
+            <span class="role-tag guest-role">JOIN</span>
+            <span class="option-head">JOIN FRIEND'S LOBBY</span>
+          </div>
+          <p class="option-desc">Type the 4-letter Room Code shared by the Host.</p>
+          <div class="join-row">
+            <input id="input-room" type="text" maxlength="8" placeholder="ROOM CODE" />
+            <button id="join-lobby-btn" class="join-action-btn">JOIN LOBBY</button>
+          </div>
+          <div id="join-error" class="join-error hidden"></div>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="ctrl-item"><kbd>W A S D</kbd> / <kbd>Arrows</kbd><span>Drive &amp; Steer</span></div>
+        <div class="ctrl-item"><kbd>V</kbd><span>Chase / T-Cam / Nose</span></div>
+        <div class="ctrl-item"><kbd>L</kbd><span>F1 Racing Line</span></div>
+        <div class="ctrl-item"><kbd>B</kbd> / <kbd>M</kbd><span>F1 Music / SFX</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Pre-Race Lobby (Zero-Scroll Layout: Left Setup/Car Picker | Top-Right Always-Visible Drivers | Right 3D Car Showcase) -->
+  <div id="lobby-screen" class="entry-layout hidden">
+    <!-- Left Sidebar -->
+    <div class="lobby-sidebar anim-slide-left">
+      <div class="lobby-header">
+        <div>
+          <div class="badge">RACE! • LOBBY</div>
+          <h2 class="lobby-title">ROOM <span id="lobby-room-code">----</span></h2>
+        </div>
+        <div class="lobby-header-actions">
+          <div class="header-pill-row">
+            <span class="status-tag" id="lobby-net-tag">CONNECTING</span>
+            <button id="lobby-gfx-btn" class="mini-copy-btn" title="Switch Graphics Quality for Low-End Laptops">GFX: BALANCED</button>
+          </div>
+          <button id="lobby-invite-btn" class="mini-copy-btn invite-accent">Copy Invite Link</button>
+        </div>
+      </div>
+
+      <div class="lobby-scroll-body">
+        <!-- Section 01: Circuit & Laps -->
+        <div class="section-box">
+          <div class="section-step"><span class="step-num">01</span> CIRCUIT &amp; LAPS</div>
+          <div class="race-settings">
+            <div class="input-group">
+              <label for="select-circuit">F1 CIRCUIT (24 OFFICIAL)</label>
+              <select id="select-circuit"></select>
+            </div>
+            <div class="input-group">
+              <label for="select-laps">LAPS</label>
+              <select id="select-laps">
+                <option value="1">1 Lap</option>
+                <option value="2">2 Laps</option>
+                <option value="3" selected>3 Laps</option>
+                <option value="5">5 Laps</option>
+                <option value="10">10 Laps</option>
+                <option value="15">15 Laps</option>
+                <option value="20">20 Laps</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="circuit-preview-panel">
+            <canvas id="circuit-preview" width="176" height="104"></canvas>
+            <div class="circuit-preview-meta">
+              <div class="circuit-country" id="cp-country">Italy (Monza)</div>
+              <div class="circuit-name" id="cp-name">Autodromo Nazionale Monza</div>
+              <div class="circuit-specs">
+                <span id="cp-length">5.793 km</span>
+                <span id="cp-turns">11 Turns</span>
+                <span id="cp-laps">3 Laps</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 02: Choose Car Inside Lobby -->
+        <div class="section-box">
+          <div class="section-step"><span class="step-num">02</span> CHOOSE YOUR F1 CAR</div>
+          <div class="team-grid" id="team-grid"></div>
+        </div>
+      </div>
+
+      <!-- Pinned Action Footer (Always visible without scrolling!) -->
+      <div class="lobby-footer">
+        <div class="lobby-actions">
+          <button id="lobby-ready-btn" class="secondary-btn">READY UP</button>
+          <button id="lobby-start-btn" class="primary-btn">START RACE</button>
+        </div>
+        <div class="footer-subrow">
+          <span id="lobby-wait-note" class="lobby-note hidden">Waiting for host to start...</span>
+          <button id="lobby-leave-btn" class="link-btn">Leave Lobby</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Open Stage: 3D Car Showcase + ALWAYS-VISIBLE Drivers Dock -->
+    <div id="car-preview-stage" class="car-preview-stage">
+      <!-- Top-Right Always-Visible Players in Lobby Dock -->
+      <div class="lobby-drivers-dock anim-slide-right">
+        <div class="dock-header">
+          <span class="dock-live-dot"></span>
+          <span>PLAYERS IN LOBBY (<span id="lobby-player-count">1</span>)</span>
+        </div>
+        <div id="lobby-player-list" class="dock-player-list"></div>
+        <div id="lobby-toast" class="lobby-toast hidden"></div>
+      </div>
+
+      <!-- Bottom-Right Active Car Preview Badge -->
+      <div class="car-preview-badge anim-enter">
+        <span class="preview-team-bar" id="preview-team-bar"></span>
+        <div>
+          <div class="preview-label">YOUR F1 CAR • DRAG TO ROTATE 360°</div>
+          <div class="preview-team-name" id="preview-team-name">Scuderia Ferrari</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. F1 Start Lights Countdown -->
+  <div id="countdown-overlay" class="countdown-overlay hidden">
+    <div class="f1-lights-bar">
+      <div class="f1-light" id="f1-light-1"></div>
+      <div class="f1-light" id="f1-light-2"></div>
+      <div class="f1-light" id="f1-light-3"></div>
+      <div class="f1-light" id="f1-light-4"></div>
+      <div class="f1-light" id="f1-light-5"></div>
+    </div>
+    <div class="countdown-text" id="countdown-text">GET READY</div>
+  </div>
+
+  <!-- 4. Post-Finish Podium (1st, 2nd, 3rd) & Live Race Leaderboard -->
+  <div id="finish-screen" class="overlay hidden">
+    <canvas id="finish-fx-canvas" class="finish-fx-canvas"></canvas>
+    <div id="finish-card" class="menu-card lobby-card finish-card">
+      <div class="finish-top-row">
+        <span class="badge" id="finish-badge">RACE! • CHECKERED FLAG</span>
+        <span class="finish-status-pill" id="finish-status-pill">VICTORY</span>
+      </div>
+      <h2 class="lobby-title finish-headline" id="finish-headline">P1 • WINNER!</h2>
+      <p class="subtitle" id="finish-circuit-name">Autodromo Nazionale Monza</p>
+
+      <!-- Live Top-3 Podium Stage (Animated sequential rise!) -->
+      <div class="podium-stage" id="podium-stage">
+        <div class="podium-slot p2">
+          <div class="podium-driver" id="pod-2-driver">—</div>
+          <div class="podium-time" id="pod-2-time">WAITING</div>
+          <div class="podium-block">
+            <span class="podium-stripe" id="pod-2-stripe"></span>
+            <span class="podium-rank">2ND</span>
+          </div>
+        </div>
+        <div class="podium-slot p1">
+          <div class="podium-driver" id="pod-1-driver">—</div>
+          <div class="podium-time" id="pod-1-time">WAITING</div>
+          <div class="podium-block">
+            <span class="podium-stripe" id="pod-1-stripe"></span>
+            <span class="podium-rank">1ST</span>
+          </div>
+        </div>
+        <div class="podium-slot p3">
+          <div class="podium-driver" id="pod-3-driver">—</div>
+          <div class="podium-time" id="pod-3-time">WAITING</div>
+          <div class="podium-block">
+            <span class="podium-stripe" id="pod-3-stripe"></span>
+            <span class="podium-rank">3RD</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="lobby-roster-head">
+        <span>FINAL LEADERBOARD</span>
+        <span>TIME / STATUS</span>
+      </div>
+      <div id="finish-results-list" class="lobby-player-list"></div>
+
+      <button id="finish-lobby-btn" class="primary-btn">RETURN TO LOBBY</button>
+    </div>
+  </div>
+
+  <!-- 5. In-Game HUD -->
+  <div id="hud" class="hidden">
+    <div class="minimap-box anim-hud-in">
+      <canvas id="minimap" width="144" height="144"></canvas>
+    </div>
+
+    <div class="hud-top anim-hud-in">
+      <div class="stat-pill accent-red">
+        <span class="stat-label">LAP</span>
+        <span class="stat-value"><span id="hud-lap">1</span><small>/<span id="hud-total-laps">3</span></small></span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-label">RACE TIME</span>
+        <span class="stat-value" id="hud-racetime">00:00.0</span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-label">LAP TIME</span>
+        <span class="stat-value" id="hud-laptime">00:00.0</span>
+      </div>
+      <div class="stat-pill room-pill">
+        <span class="stat-label" id="hud-net-status">ROOM • SOLO</span>
+        <div class="room-row">
+          <span class="stat-value room-code" id="hud-room">----</span>
+          <button id="btn-invite" class="mini-copy-btn" title="Copy room invite link">Invite</button>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-gfx" class="icon-btn" title="Graphics Quality: PERF / BALANCED / HIGH">BAL</button>
+        <button id="btn-line" class="icon-btn active-toggle" title="Toggle F1 Racing Line (L)">LINE</button>
+        <button id="btn-music" class="icon-btn active-toggle" title="Toggle F1 Music (B)">BGM</button>
+        <button id="btn-audio" class="icon-btn active-toggle" title="Toggle SFX (M)">SFX</button>
+        <button id="btn-camera" class="icon-btn" title="Switch Camera (V)">CAM</button>
+        <button id="btn-reset" class="icon-btn" title="Reset to Track (R)">RST</button>
+        <button id="btn-menu" class="icon-btn" title="Back to Lobby">LOBBY</button>
+      </div>
+    </div>
+
+    <div id="crash-flash" class="crash-flash"></div>
+
+    <div id="leaderboard" class="leaderboard anim-hud-in">
+      <div class="lb-title">STANDINGS (<span id="lb-count">1</span>)</div>
+      <div id="lb-list" class="lb-list"></div>
+    </div>
+
+    <div id="bank-toast" class="bank-toast"></div>
+
+    <!-- Bottom-Right Formula 1 Telemetry Speedometer -->
+    <div class="hud-bottom-right anim-hud-up">
+      <div class="f1-dash">
+        <div class="rpm-leds" id="rpm-leds"></div>
+        <div class="f1-dash-body">
+          <div class="f1-gear-col">
+            <span class="f1-sub">GEAR</span>
+            <div class="f1-gear-val" id="hud-gear">N</div>
+          </div>
+          <div class="f1-speed-col">
+            <div class="f1-speed-row">
+              <span class="f1-speed-num" id="hud-speed">0</span>
+              <span class="f1-speed-unit">KM/H</span>
+            </div>
+            <div class="f1-rpm-num"><span id="hud-rpm">4,000</span> RPM</div>
+          </div>
+          <div class="f1-pedals">
+            <div class="pedal-col">
+              <div class="pedal-track">
+                <div class="pedal-fill throttle" id="hud-throttle-bar"></div>
+              </div>
+              <span class="pedal-lbl">THR</span>
+            </div>
+            <div class="pedal-col">
+              <div class="pedal-track">
+                <div class="pedal-fill brake" id="hud-brake-bar"></div>
+              </div>
+              <span class="pedal-lbl">BRK</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-hints">
+      <span><kbd>WASD</kbd> Drive</span>
+      <span><kbd>V</kbd> Cam</span>
+      <span><kbd>L</kbd> Line</span>
+      <span><kbd>B</kbd> Music</span>
+      <span><kbd>R</kbd> Reset</span>
+    </div>
+
+    <div class="touch-controls">
+      <div class="touch-left">
+        <button class="touch-btn" id="touch-left">LEFT</button>
+        <button class="touch-btn" id="touch-right">RIGHT</button>
+      </div>
+      <div class="touch-right">
+        <button class="touch-btn" id="touch-brake">BRAKE</button>
+        <button class="touch-btn gas" id="touch-gas">GAS</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
