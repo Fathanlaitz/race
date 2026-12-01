@@ -256,10 +256,10 @@ export class CarModel {
 
     // Multi-Element Sculpted Front Wing
     addPart(SHARED.frontWingMain, SHARED.carbonMat, 0, 0.19, -2.68, 0, true);
-    addPart(SHARED.frontWingMid, this.primaryMat, 0, 0.23, -2.54, -0.14, true);
+    addPart(SHARED.frontWingMid, this.primaryMat, 0, 0.23, -2.54, -0.14, false);
     addPart(SHARED.frontWingUpper, this.secondaryMat, 0, 0.28, -2.42, -0.22, false);
-    addPart(SHARED.frontEndplate, this.primaryMat, -1.09, 0.3, -2.62, 0, true);
-    addPart(SHARED.frontEndplate, this.primaryMat, 1.09, 0.3, -2.62, 0, true);
+    addPart(SHARED.frontEndplate, this.primaryMat, -1.09, 0.3, -2.62, 0, false);
+    addPart(SHARED.frontEndplate, this.primaryMat, 1.09, 0.3, -2.62, 0, false);
     addPart(SHARED.frontPylon, SHARED.carbonMat, -0.14, 0.28, -2.52, 0, false);
     addPart(SHARED.frontPylon, SHARED.carbonMat, 0.14, 0.28, -2.52, 0, false);
 
@@ -274,25 +274,25 @@ export class CarModel {
 
     // Tapered Engine Cover, Airbox Roll Hoop, T-Cam & Shark Fin
     addPart(SHARED.engineCover, this.primaryMat, 0, 0.56, 1.08, -0.06, true);
-    addPart(SHARED.airbox, this.secondaryMat, 0, 0.85, 0.42, -0.08, true);
+    addPart(SHARED.airbox, this.secondaryMat, 0, 0.85, 0.42, -0.08, false);
     addPart(SHARED.tCamPost, SHARED.carbonMat, 0, 1.02, 0.42, 0, false);
     addPart(SHARED.tCam, SHARED.carbonMat, 0, 1.11, 0.42, 0, false);
-    addPart(SHARED.sharkFin, this.secondaryMat, 0, 0.88, 1.22, 0, true);
+    addPart(SHARED.sharkFin, this.secondaryMat, 0, 0.88, 1.22, 0, false);
 
     // Cockpit, Smooth Helmet, Glossy Visor & Halo
     addPart(SHARED.cockpitWell, SHARED.carbonMat, 0, 0.66, -0.05, 0, false);
-    addPart(SHARED.helmet, this.secondaryMat, 0, 0.82, 0.02, 0, true);
+    addPart(SHARED.helmet, this.secondaryMat, 0, 0.82, 0.02, 0, false);
     addPart(SHARED.visor, SHARED.visorMat, 0, 0.83, 0.015, 0, false);
     addPart(SHARED.haloPillar, SHARED.carbonMat, 0, 0.84, -0.44, -0.34, false);
-    addPart(SHARED.haloBar, SHARED.carbonMat, 0, 0.94, -0.14, Math.PI / 2, true);
+    addPart(SHARED.haloBar, SHARED.carbonMat, 0, 0.94, -0.14, Math.PI / 2, false);
 
     // Rear Wing Assembly with DRS Pod & FIA Rain Light
-    addPart(SHARED.rearPylon, SHARED.carbonMat, 0, 0.72, 2.12, 0, true);
+    addPart(SHARED.rearPylon, SHARED.carbonMat, 0, 0.72, 2.12, 0, false);
     addPart(SHARED.drsPod, SHARED.carbonMat, 0, 1.04, 2.24, 0, false);
     addPart(SHARED.rearWingMain, SHARED.carbonMat, 0, 0.98, 2.24, 0, true);
-    addPart(SHARED.rearWingDrs, this.secondaryMat, 0, 1.13, 2.33, -0.22, true);
-    addPart(SHARED.rearEndplate, this.primaryMat, -0.74, 0.95, 2.24, 0, true);
-    addPart(SHARED.rearEndplate, this.primaryMat, 0.74, 0.95, 2.24, 0, true);
+    addPart(SHARED.rearWingDrs, this.secondaryMat, 0, 1.13, 2.33, -0.22, false);
+    addPart(SHARED.rearEndplate, this.primaryMat, -0.74, 0.95, 2.24, 0, false);
+    addPart(SHARED.rearEndplate, this.primaryMat, 0.74, 0.95, 2.24, 0, false);
     addPart(SHARED.rainLight, this.rainLightMat, 0, 0.36, 2.28, 0, false);
 
     // Double-Wishbone Suspension Arms (upper + lower)

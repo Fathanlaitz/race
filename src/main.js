@@ -19,34 +19,35 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 1900);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.15));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const motionBlur = new SpeedMotionBlur(renderer);
 
-// Graphics Preset: 'perf' (low-end laptops) | 'balanced' (crisp default) | 'high' (ultra sharp)
+// Graphics Preset: 'perf' (ultra light) | 'balanced' (smooth 60 FPS native MSAA default) | 'high' (max sharpness)
 let gfxMode = 'balanced';
 function applyGfxMode(mode) {
   gfxMode = mode;
   if (mode === 'perf') {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 0.9));
     renderer.shadowMap.enabled = false;
     environment.setShadowQuality('perf');
     motionBlur.setEnabled(false);
   } else if (mode === 'high') {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     environment.setShadowQuality('high');
     motionBlur.setEnabled(true);
   } else {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // 'balanced': direct native hardware-MSAA rendering (no offscreen FBO overhead -> super smooth FPS!)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.15));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     environment.setShadowQuality('balanced');
-    motionBlur.setEnabled(true);
+    motionBlur.setEnabled(false);
   }
   renderer.setSize(window.innerWidth, window.innerHeight);
   motionBlur.setSize(window.innerWidth, window.innerHeight);
@@ -646,10 +647,14 @@ const mp = new MultiplayerClient({
 });
 
 function syncSnapshot(players) {
+  const now = performance.now();
   const seen = new Set();
   for (const p of players) {
     if (p.id === mp.playerId) continue;
     seen.add(p.id);
+
+    const pvx = p.vx != null ? p.vx : Math.sin(p.heading || 0) * (p.speed || 0);
+    const pvz = p.vz != null ? p.vz : -Math.cos(p.heading || 0) * (p.speed || 0);
 
     let entry = remoteCars.get(p.id);
     if (!entry) {
@@ -661,18 +666,30 @@ function syncSnapshot(players) {
       entry = {
         model,
         cur: { x: p.x, y: p.y || 0, z: p.z, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking },
-        target: { x: p.x, y: p.y || 0, z: p.z, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking },
+        target: { x: p.x, y: p.y || 0, z: p.z, vx: pvx, vz: pvz, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking, finished: Boolean(p.finished) },
+        lastRawX: p.x,
+        lastRawZ: p.z,
+        lastUpdateMs: now,
         teamId: p.teamId || 'mercedes'
       };
       remoteCars.set(p.id, entry);
     } else {
-      entry.target.x = p.x;
-      entry.target.y = p.y || 0;
-      entry.target.z = p.z;
-      entry.target.heading = p.heading;
-      entry.target.speed = p.speed;
-      entry.target.steer = p.steer;
-      entry.target.braking = Boolean(p.braking);
+      const moved = p.x !== entry.lastRawX || p.z !== entry.lastRawZ;
+      if (moved || (p.speed || 0) < 0.5 || p.finished) {
+        entry.target.x = p.x;
+        entry.target.y = p.y || 0;
+        entry.target.z = p.z;
+        entry.target.vx = pvx;
+        entry.target.vz = pvz;
+        entry.target.heading = p.heading;
+        entry.target.speed = p.speed;
+        entry.target.steer = p.steer;
+        entry.target.braking = Boolean(p.braking);
+        entry.target.finished = Boolean(p.finished);
+        entry.lastRawX = p.x;
+        entry.lastRawZ = p.z;
+        entry.lastUpdateMs = now;
+      }
       if (p.teamId && p.teamId !== entry.teamId) {
         entry.teamId = p.teamId;
         entry.model.setTeam(p.teamId);
@@ -687,7 +704,7 @@ function syncSnapshot(players) {
     }
   }
 
-  if (phase === 'racing' || phase === 'countdown' || phase === 'finished') {
+  if (phase === 'countdown' || phase === 'finished') {
     refreshLeaderboard(players, lastProgress);
   }
 }
@@ -1139,8 +1156,17 @@ function updateLapProgress(progress, dt) {
 }
 
 function updateRemoteCars(dt) {
-  const lerpFactor = Math.min(1, dt * 12);
+  const now = performance.now();
+  const lerpFactor = Math.min(1, dt * 13);
   for (const [, entry] of remoteCars.entries()) {
+    // Smooth velocity dead-reckoning between network packets so remote cars never freeze on the minimap or track!
+    const ageSec = (now - (entry.lastUpdateMs || now)) * 0.001;
+    if (phase === 'racing' && !entry.target.finished && entry.target.speed > 0.6 && ageSec < 0.75) {
+      const damping = ageSec > 0.25 ? Math.max(0.25, 1 - (ageSec - 0.25) * 1.4) : 1;
+      entry.target.x += (entry.target.vx || 0) * dt * damping;
+      entry.target.z += (entry.target.vz || 0) * dt * damping;
+    }
+
     entry.cur.x += (entry.target.x - entry.cur.x) * lerpFactor;
     entry.cur.y += (entry.target.y - entry.cur.y) * lerpFactor;
     entry.cur.z += (entry.target.z - entry.cur.z) * lerpFactor;
@@ -1266,6 +1292,8 @@ function onSimulationTick(dt) {
       x: carPhysics.x,
       y: carPhysics.y,
       z: carPhysics.z,
+      vx: carPhysics.vx,
+      vz: carPhysics.vz,
       heading: carPhysics.heading,
       speed: carPhysics.speed,
       steer: carPhysics.steerAngle,

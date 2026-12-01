@@ -115,11 +115,16 @@ export class HUD {
     this.lbCountEl = document.getElementById('lb-count');
     this.lbListEl = document.getElementById('lb-list');
 
-    // Minimap
+    // Minimap (with pre-rendered static track cache for zero-cost 20 Hz updates)
     this.minimapCanvas = document.getElementById('minimap');
     this.minimapCtx = this.minimapCanvas.getContext('2d');
+    this.minimapBgCanvas = document.createElement('canvas');
+    this.minimapBgCanvas.width = this.minimapCanvas.width;
+    this.minimapBgCanvas.height = this.minimapCanvas.height;
+    this.minimapBgCtx = this.minimapBgCanvas.getContext('2d');
     this.mapBounds = null;
     this.mapPoints = [];
+    this._lastLbHtml = '';
 
     this.toastTimeout = null;
     this.crashFlashTimeout = null;
@@ -264,17 +269,14 @@ export class HUD {
   }
 
   initMinimap(samples) {
-    const res = this._projectPointsToCanvas(samples, this.minimapCanvas.width, this.minimapCanvas.height, 14);
-    this.mapBounds = res.bounds;
-    this.mapPoints = res.points;
-  }
-
-  drawMinimap(localCar, localTeamColor, remoteCars) {
-    if (!this.mapBounds) return;
-    const ctx = this.minimapCtx;
     const w = this.minimapCanvas.width;
     const h = this.minimapCanvas.height;
+    const res = this._projectPointsToCanvas(samples, w, h, 14);
+    this.mapBounds = res.bounds;
+    this.mapPoints = res.points;
 
+    // Pre-render the static circuit track ONCE onto the offscreen cache canvas!
+    const ctx = this.minimapBgCtx;
     ctx.fillStyle = '#14161a';
     ctx.fillRect(0, 0, w, h);
 
@@ -298,6 +300,12 @@ export class HUD {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(startPt.x - 4, startPt.y - 2, 8, 4);
     }
+  }
+
+  drawMinimap(localCar, localTeamColor, remoteCars) {
+    if (!this.mapBounds) return;
+    const ctx = this.minimapCtx;
+    ctx.drawImage(this.minimapBgCanvas, 0, 0);
 
     const { scale, offsetX, offsetY } = this.mapBounds;
 
@@ -822,7 +830,10 @@ export class HUD {
         </div>
       `;
     });
-    this.lbListEl.innerHTML = html;
+    if (html !== this._lastLbHtml) {
+      this._lastLbHtml = html;
+      this.lbListEl.innerHTML = html;
+    }
     return sorted;
   }
 

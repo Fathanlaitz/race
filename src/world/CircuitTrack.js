@@ -6,7 +6,7 @@ const CURB_WIDTH = 1.05;
 const RUNOFF_WIDTH = 2.4;
 const DEFAULT_WALL_OFFSET = ROAD_WIDTH * 0.5 + CURB_WIDTH + RUNOFF_WIDTH; // 14.45m
 const WALL_HEIGHT = 1.7;
-const SAMPLES = 540;
+const SAMPLES = 420;
 
 export class CircuitTrack {
   constructor(scene, initialCircuitId = 'monza') {
@@ -64,7 +64,7 @@ export class CircuitTrack {
     roadTex.minFilter = THREE.LinearMipmapLinearFilter;
     roadTex.magFilter = THREE.LinearFilter;
     roadTex.generateMipmaps = true;
-    roadTex.anisotropy = 8;
+    roadTex.anisotropy = 4;
 
     const checkCanvas = document.createElement('canvas');
     checkCanvas.width = 256;
@@ -112,6 +112,9 @@ export class CircuitTrack {
     }
     this.racingLineMesh = null;
     this.racingLineColorAttr = null;
+    this._lastLineIdx = -999;
+    this._lastLineSpeed = -999;
+    this._lastLineHidden = false;
   }
 
   loadCircuit(circuitId) {
@@ -515,11 +518,20 @@ export class CircuitTrack {
   // - Shows up to ~48 segments ahead of you and dynamically fades RED -> YELLOW -> GREEN as you slow down!
   updateRacingLineForSpeed(carSpeed, currentSampleIdx, hideAll = false) {
     if (!this.racingLineVisible || !this.racingLineColorAttr) return;
+    if (hideAll && this._lastLineHidden) return;
+    if (!hideAll && !this._lastLineHidden
+      && currentSampleIdx === this._lastLineIdx
+      && Math.abs(carSpeed - this._lastLineSpeed) < 1.2) {
+      return;
+    }
+    this._lastLineHidden = hideAll;
+    this._lastLineIdx = currentSampleIdx;
+    this._lastLineSpeed = carSpeed;
 
     const arr = this.racingLineColorAttr.array;
     const vertsPerSeg = 6;
-    const aheadVisible = 68;
-    const fadeStart = 50;
+    const aheadVisible = 54;
+    const fadeStart = 40;
 
     for (let i = 0; i < SAMPLES; i++) {
       // Forward distance in samples ahead of the player (0 .. SAMPLES-1)
@@ -625,7 +637,7 @@ export class CircuitTrack {
     wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     wallGeo.computeVertexNormals();
     const wallMesh = new THREE.Mesh(wallGeo, this.mats.vertexLambert);
-    wallMesh.castShadow = true;
+    wallMesh.castShadow = false;
     this.rootGroup.add(wallMesh);
   }
 

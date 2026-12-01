@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 
-// Full-resolution WebGL2 4x MSAA radial speed motion blur (4 taps).
-// Keeps every diagonal track line razor-sharp at 300+ km/h with accurate linear -> sRGB output!
+// Lightweight optional WebGL2 2x MSAA radial speed motion blur (enabled in HIGH preset;
+// BALANCED & PERF render directly to native hardware-MSAA canvas for maximum 60 FPS smoothness!).
 export class SpeedMotionBlur {
   constructor(renderer) {
     this.renderer = renderer;
-    this.enabled = true;
-    this.scale = 1.0;
+    this.enabled = false;
+    this.scale = 0.85;
 
     const size = new THREE.Vector2();
     renderer.getDrawingBufferSize(size);
-    const msaaSamples = renderer.capabilities.isWebGL2 ? 4 : 0;
+    const msaaSamples = renderer.capabilities.isWebGL2 ? 2 : 0;
 
     this.renderTarget = new THREE.WebGLRenderTarget(
       Math.max(1, Math.floor(size.x * this.scale)),

@@ -109,6 +109,8 @@ export class MultiplayerClient {
         x: 0,
         y: 0,
         z: 0,
+        vx: 0,
+        vz: 0,
         heading: 0,
         speed: 0,
         steer: 0,
@@ -185,11 +187,14 @@ export class MultiplayerClient {
     };
   }
 
-  _broadcastToGuests(payload, excludeId = null) {
+  _broadcastToGuests(payload, excludeId = null, dropIfCongested = false) {
     if (!this.room) return;
     for (const [id, entry] of this.room.players.entries()) {
       if (id === 'p1' || id === excludeId) continue;
       if (entry.conn && entry.conn.open) {
+        if (dropIfCongested && (entry.conn.dataChannel?.bufferedAmount || 0) > 24576) {
+          continue;
+        }
         try {
           entry.conn.send(payload);
         } catch {
@@ -223,6 +228,8 @@ export class MultiplayerClient {
         x: 0,
         y: 0,
         z: 0,
+        vx: 0,
+        vz: 0,
         heading: 0,
         speed: 0,
         steer: 0,
@@ -271,6 +278,8 @@ export class MultiplayerClient {
       s.x = Number(data.x) || 0;
       s.y = Number(data.y) || 0;
       s.z = Number(data.z) || 0;
+      s.vx = Number(data.vx) || 0;
+      s.vz = Number(data.vz) || 0;
       s.heading = Number(data.heading) || 0;
       s.speed = Number(data.speed) || 0;
       s.steer = Number(data.steer) || 0;
@@ -374,7 +383,7 @@ export class MultiplayerClient {
 
       if (this.room.phase === 'racing') {
         const players = this._serializeHostRoom().players;
-        this._broadcastToGuests({ type: 'snapshot', players });
+        this._broadcastToGuests({ type: 'snapshot', players }, null, true);
         this.onSnapshot?.(players);
       }
     };
@@ -621,6 +630,8 @@ export class MultiplayerClient {
       x: Math.round(state.x * 100) / 100,
       y: Math.round((state.y || 0) * 100) / 100,
       z: Math.round(state.z * 100) / 100,
+      vx: Math.round((state.vx || 0) * 10) / 10,
+      vz: Math.round((state.vz || 0) * 10) / 10,
       heading: Math.round(state.heading * 1000) / 1000,
       speed: Math.round(state.speed * 10) / 10,
       steer: Math.round(state.steer * 100) / 100,
@@ -640,7 +651,8 @@ export class MultiplayerClient {
     }
 
     const now = performance.now();
-    if (now - this.lastSend < 50 && !state.finished) return;
+    if (now - this.lastSend < 55 && !state.finished) return;
+    if (!state.finished && (this.hostConn?.dataChannel?.bufferedAmount || 0) > 24576) return;
     this.lastSend = now;
 
     if (this.hostConn?.open) {
