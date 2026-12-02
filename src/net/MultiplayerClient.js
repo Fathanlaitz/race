@@ -7,7 +7,24 @@ const PEER_PREFIX = 'race-f1-fathan-';
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' }
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  // Free public OpenRelay TURN servers so Mobile 4G/5G <-> Wi-Fi & strict NATs always connect!
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject'
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject'
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject'
+  }
 ];
 
 const MSG_STATE = 1;
@@ -194,9 +211,20 @@ export class MultiplayerClient {
     this.broadcastTimer = null;
     this.broadcastWorker = null;
     this.joinTimeout = null;
+    this.hostReconnectTimer = null;
     this.nextGuestNum = 2;
     this.hostStartMs = performance.now();
     this.hostSnapSeq = 0;
+
+    // Auto-reconnect Host signaling when returning from WhatsApp/Discord or another tab!
+    this._onVisibilityChange = () => {
+      if (!document.hidden && this.isHost && this.peer && this.peer.disconnected && !this.peer.destroyed) {
+        try { this.peer.reconnect(); } catch { /* ignore */ }
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+    }
   }
 
   connect({ mode = 'create', name, room = '', teamId, circuitId, totalLaps }) {
@@ -351,12 +379,33 @@ export class MultiplayerClient {
       conn.on('error', handleDisconnect);
     });
 
+    peer.on('disconnected', () => {
+      if (this.peer !== peer || peer.destroyed) return;
+      // Keep Host room discoverable even if signaling socket blips or Host switches apps briefly!
+      if (this.hostReconnectTimer) clearTimeout(this.hostReconnectTimer);
+      this.hostReconnectTimer = setTimeout(() => {
+        if (this.peer === peer && peer.disconnected && !peer.destroyed) {
+          try { peer.reconnect(); } catch { /* ignore */ }
+        }
+      }, 1000);
+    });
+
     peer.on('error', (err) => {
       if (this.peer !== peer) return;
       if (err?.type === 'unavailable-id' && attempt < 4) {
         try { peer.destroy(); } catch { /* ignore */ }
         this._startAsHost({ name, teamId, circuitId, totalLaps, attempt: attempt + 1 });
         return;
+      }
+      if (err?.type === 'network' || err?.type === 'server-error' || err?.type === 'socket-error') {
+        if (this.connected && !peer.destroyed) {
+          setTimeout(() => {
+            if (this.peer === peer && peer.disconnected && !peer.destroyed) {
+              try { peer.reconnect(); } catch { /* ignore */ }
+            }
+          }, 1500);
+          return;
+        }
       }
       this.connected = false;
       this.onStatusChange?.('offline', 'SOLO');
@@ -735,8 +784,8 @@ export class MultiplayerClient {
     };
 
     this.joinTimeout = setTimeout(() => {
-      failJoin(`Lobby "${roomCode}" not found or timed out. Check the Room Code.`);
-    }, 9000);
+      failJoin(`Lobby "${roomCode}" not found or timed out. Make sure the Host is in the lobby and check the Room Code.`);
+    }, 18000);
 
     peer.on('open', () => {
       if (this.peer !== peer) return;
@@ -1013,6 +1062,10 @@ export class MultiplayerClient {
     if (this.joinTimeout) {
       clearTimeout(this.joinTimeout);
       this.joinTimeout = null;
+    }
+    if (this.hostReconnectTimer) {
+      clearTimeout(this.hostReconnectTimer);
+      this.hostReconnectTimer = null;
     }
     this._stopHostTickLoop();
     if (this.hostPosConn) {

@@ -1029,7 +1029,7 @@ document.getElementById('btn-fs')?.addEventListener('click', () => {
 
 // 1a. CREATE LOBBY (as Host with auto-generated room code)
 document.getElementById('create-lobby-btn').addEventListener('click', () => {
-  if (hud.isTransitioning) return;
+  if (hud.isTransitioning || pendingConnectMode === 'create') return;
   sound.init();
   sound.playUiClick();
   hud.setJoinError('');
@@ -1047,17 +1047,21 @@ document.getElementById('create-lobby-btn').addEventListener('click', () => {
   });
 });
 
-// 1b. JOIN LOBBY (by entering existing room code)
+// 1b. JOIN LOBBY (by entering existing room code or pasting invite URL)
 document.getElementById('join-lobby-btn').addEventListener('click', () => {
-  if (hud.isTransitioning) return;
+  if (hud.isTransitioning || pendingConnectMode === 'join') return;
   sound.init();
   sound.playUiClick();
-  const code = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  let raw = roomInput.value.trim();
+  // Smart extract if user pasted a full invite link (?room=XXXX)
+  const urlMatch = raw.match(/[?&]room=([A-Za-z0-9]+)/i);
+  if (urlMatch) raw = urlMatch[1];
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   if (!code) {
     hud.setJoinError('Please enter a Room Code to join.');
     return;
   }
-  hud.setJoinError('');
+  hud.setJoinError(`Connecting to lobby ${code}...`);
   playerName = nameInput.value.trim() || playerName;
   roomInput.value = code;
   isReady = false;
