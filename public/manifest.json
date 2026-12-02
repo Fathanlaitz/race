@@ -1,0 +1,10 @@
+{
+  "name": "RACE! — Formula 1 Multiplayer",
+  "short_name": "RACE!",
+  "description": "3D Formula 1 Multiplayer Web Racing Game — 24 Real F1 Circuits",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#14161a"
+}

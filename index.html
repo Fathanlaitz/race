@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#14161a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RACE!" />
+  <link rel="manifest" href="./manifest.json" />
   <title>RACE! — Formula 1 Multiplayer</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
@@ -23,8 +29,41 @@
 
   <div id="canvas-container"></div>
 
+  <!-- 0c. Device Mode Selector (First Screen after Intro: Laptop/PC vs Mobile/HP Fullscreen) -->
+  <div id="device-screen" class="overlay">
+    <div class="menu-card device-card anim-enter">
+      <div class="badge">FORMULA 1 MULTIPLAYER</div>
+      <h1 class="title">RACE<span>!</span></h1>
+      <p class="subtitle">Choose your device to optimize controls, layout, and fullscreen display.</p>
+
+      <div class="device-options">
+        <button id="choose-pc-btn" class="device-btn pc-choice">
+          <span class="device-tag">DESKTOP</span>
+          <span class="device-name">LAPTOP / PC</span>
+          <span class="device-desc">Keyboard (WASD, Shift Nitro, Space Handbrake) • Full Broadcast HUD</span>
+        </button>
+
+        <button id="choose-mobile-btn" class="device-btn mobile-choice">
+          <span class="device-tag mobile-tag">FULLSCREEN</span>
+          <span class="device-name">MOBILE / HP</span>
+          <span class="device-desc">Auto Fullscreen &amp; Landscape • Multi-Touch Controls • Cross-Play with PC</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portrait Rotate Prompt (shown ONLY in Mobile mode when phone is vertical) -->
+  <div id="rotate-overlay" class="rotate-overlay hidden">
+    <div class="rotate-box">
+      <div class="badge">MOBILE MODE</div>
+      <div class="rotate-title">ROTATE TO LANDSCAPE</div>
+      <p class="rotate-desc">Turn your phone sideways for full-screen F1 racing controls.</p>
+      <button id="rotate-fs-btn" class="primary-btn">ENTER FULLSCREEN</button>
+    </div>
+  </div>
+
   <!-- 1. Entry Screen: RACE! (Clearly Separated HOST vs JOIN Cards) -->
-  <div id="start-screen" class="overlay">
+  <div id="start-screen" class="overlay hidden">
     <div class="menu-card entry-card anim-enter">
       <div class="badge">FORMULA 1 MULTIPLAYER</div>
       <h1 class="title">RACE<span>!</span></h1>
@@ -304,6 +343,7 @@
       </div>
 
       <div class="top-actions">
+        <button id="btn-fs" class="icon-btn mobile-only-btn" title="Toggle Fullscreen">FS</button>
         <button id="btn-voice" class="icon-btn" title="Toggle Proximity Voice Chat (T)">MIC OFF</button>
         <button id="btn-gfx" class="icon-btn" title="Graphics Quality">BAL</button>
         <button id="btn-line" class="icon-btn active-toggle" title="Toggle F1 Racing Line (L)">LINE</button>

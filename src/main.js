@@ -971,6 +971,74 @@ document.getElementById('btn-gfx').addEventListener('click', cycleGfxPreset);
 document.getElementById('lobby-voice-btn').addEventListener('click', handleToggleVoice);
 document.getElementById('btn-voice').addEventListener('click', handleToggleVoice);
 
+// 0. Device Mode Picker (LAPTOP / PC vs MOBILE / HP Fullscreen + Landscape)
+let deviceMode = null;
+const rotateOverlayEl = document.getElementById('rotate-overlay');
+
+async function requestMobileFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: 'hide' });
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    }
+  } catch {
+    // Graceful fallback on browsers that restrict Fullscreen API (e.g. iOS Safari)
+  }
+  try {
+    if (screen.orientation?.lock) {
+      await screen.orientation.lock('landscape');
+    }
+  } catch {
+    // Portrait rotate overlay guides user if browser doesn't support orientation.lock
+  }
+}
+
+function updateMobileOrientationPrompt() {
+  if (!rotateOverlayEl) return;
+  const isPortrait = window.innerHeight > window.innerWidth * 1.05;
+  rotateOverlayEl.classList.toggle('hidden', !(deviceMode === 'mobile' && isPortrait));
+}
+
+document.getElementById('choose-pc-btn')?.addEventListener('click', () => {
+  sound.init();
+  sound.playUiClick();
+  deviceMode = 'pc';
+  document.body.classList.remove('device-mobile');
+  document.body.classList.add('device-pc');
+  updateMobileOrientationPrompt();
+  hud.showEntry();
+});
+
+document.getElementById('choose-mobile-btn')?.addEventListener('click', () => {
+  sound.init();
+  sound.playUiClick();
+  deviceMode = 'mobile';
+  document.body.classList.remove('device-pc');
+  document.body.classList.add('device-mobile');
+  requestMobileFullscreen();
+  applyGfxMode('perf');
+  hud.showEntry();
+  updateMobileOrientationPrompt();
+});
+
+document.getElementById('rotate-fs-btn')?.addEventListener('click', () => {
+  sound.init();
+  requestMobileFullscreen();
+});
+
+document.getElementById('btn-fs')?.addEventListener('click', () => {
+  sound.init();
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+  } else {
+    requestMobileFullscreen();
+  }
+});
+
 // 1a. CREATE LOBBY (as Host with auto-generated room code)
 document.getElementById('create-lobby-btn').addEventListener('click', () => {
   if (hud.isTransitioning) return;
@@ -1115,22 +1183,31 @@ document.getElementById('btn-menu').addEventListener('click', () => {
   }, 2000);
 });
 
-// Touch Controls
+// Multi-Touch Controls (supports simultaneous multi-finger steering + gas + nitro + handbrake!)
 function bindTouchButton(id, field) {
   const el = document.getElementById(id);
   if (!el) return;
+  const activePointers = new Set();
+
   const start = (e) => {
     e.preventDefault();
+    activePointers.add(e.pointerId);
+    try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     input[field] = true;
+    el.classList.add('pressed');
   };
   const end = (e) => {
     e.preventDefault();
-    input[field] = false;
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) {
+      input[field] = false;
+      el.classList.remove('pressed');
+    }
   };
   el.addEventListener('pointerdown', start);
   el.addEventListener('pointerup', end);
-  el.addEventListener('pointerleave', end);
   el.addEventListener('pointercancel', end);
+  el.addEventListener('lostpointercapture', end);
 }
 
 bindTouchButton('touch-left', 'left');
@@ -1140,12 +1217,16 @@ bindTouchButton('touch-brake', 'backward');
 bindTouchButton('touch-nitro', 'nitro');
 bindTouchButton('touch-handbrake', 'handbrake');
 
-window.addEventListener('resize', () => {
+function handleViewportResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   motionBlur.setSize(window.innerWidth, window.innerHeight);
-});
+  updateMobileOrientationPrompt();
+}
+
+window.addEventListener('resize', handleViewportResize);
+window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
 
 // Lap & Finish Logic
 function updateLapProgress(progress, dt) {

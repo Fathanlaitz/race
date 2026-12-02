@@ -3,6 +3,7 @@ import { F1_CIRCUITS } from '../data/f1Circuits.js';
 
 export class HUD {
   constructor() {
+    this.deviceScreen = document.getElementById('device-screen');
     this.startScreen = document.getElementById('start-screen');
     this.lobbyScreen = document.getElementById('lobby-screen');
     this.voteScreen = document.getElementById('vote-screen');
@@ -523,6 +524,7 @@ export class HUD {
   showEntry() {
     this.stopFinishAnimation();
     this.setWrongWay(false);
+    if (this.deviceScreen) this.deviceScreen.classList.add('hidden');
     this.startScreen.classList.remove('hidden');
     this.lobbyScreen.classList.add('hidden');
     this.voteScreen.classList.add('hidden');
@@ -534,6 +536,7 @@ export class HUD {
   showLobby() {
     this.stopFinishAnimation();
     this.setWrongWay(false);
+    if (this.deviceScreen) this.deviceScreen.classList.add('hidden');
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.remove('hidden');
     this.voteScreen.classList.add('hidden');
@@ -545,6 +548,7 @@ export class HUD {
   showVoting() {
     this.stopFinishAnimation();
     this.setWrongWay(false);
+    if (this.deviceScreen) this.deviceScreen.classList.add('hidden');
     this.clearVoteRouletteStyles();
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.add('hidden');
