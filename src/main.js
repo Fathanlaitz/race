@@ -1636,7 +1636,7 @@ function onSimulationTick(dt) {
 
   const onRoadNow = trackInfo ? trackInfo.onRoad : true;
   const onKerbNow = trackInfo ? trackInfo.onKerb : false;
-  carModel.updateVisuals(carPhysics, dt, { onRoad: onRoadNow, tireScrub });
+  carModel.updateVisuals(carPhysics, dt, { onRoad: onRoadNow, tireScrub, onKerb: onKerbNow });
   updateRemoteCars(dt);
   environment.update(carPhysics);
 

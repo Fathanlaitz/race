@@ -74,18 +74,24 @@ export class SunsetEnvironment {
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#539448';
+    // Natural sunlit European F1 circuit turf (rich warm olive-emerald mowing bands + organic texture)
+    ctx.fillStyle = '#4c7e2c';
     ctx.fillRect(0, 0, 256, 256);
 
-    ctx.fillStyle = '#5da150';
+    ctx.fillStyle = '#568c32';
     for (let x = 0; x < 256; x += 32) {
       ctx.fillRect(x, 0, 16, 256);
     }
 
-    for (let i = 0; i < 1400; i++) {
+    for (let i = 0; i < 2400; i++) {
       const gx = Math.random() * 256;
       const gy = Math.random() * 256;
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(65, 118, 52, 0.24)' : 'rgba(116, 178, 96, 0.18)';
+      const r = Math.random();
+      ctx.fillStyle = r > 0.65
+        ? 'rgba(112, 152, 54, 0.28)'
+        : r > 0.3
+          ? 'rgba(54, 92, 28, 0.26)'
+          : 'rgba(92, 84, 52, 0.16)';
       ctx.fillRect(gx, gy, 2, 2);
     }
 

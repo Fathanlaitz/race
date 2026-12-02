@@ -2,11 +2,68 @@ import * as THREE from 'three';
 import { getCircuitById } from '../data/f1Circuits.js';
 
 const ROAD_WIDTH = 22;
-const CURB_WIDTH = 1.05;
-const RUNOFF_WIDTH = 2.4;
-const DEFAULT_WALL_OFFSET = ROAD_WIDTH * 0.5 + CURB_WIDTH + RUNOFF_WIDTH; // 14.45m
-const WALL_HEIGHT = 1.7;
+const CURB_WIDTH = 1.25;
+const RUNOFF_WIDTH = 5.0;
+const DEFAULT_WALL_OFFSET = ROAD_WIDTH * 0.5 + CURB_WIDTH + RUNOFF_WIDTH; // 17.25m
+const WALL_HEIGHT = 1.75;
 const SAMPLES = 420;
+
+// Authentic real-world FIA color themes per F1 circuit (inspired by Spa Eau Rouge, Imola, Yas Marina, etc.)
+function getCircuitTheme(id) {
+  const spaYellow = new Set(['spa', 'spielberg', 'barcelona', 'mexico']);
+  const italyTri = new Set(['imola', 'monza']);
+  const blueModern = new Set(['abudhabi', 'miami', 'bahrain', 'lasvegas', 'austin']);
+  const burgundyModern = new Set(['qatar', 'jeddah', 'baku', 'singapore']);
+  const gravelClassic = new Set(['imola', 'monza', 'suzuka', 'silverstone', 'zandvoort', 'melbourne', 'interlagos', 'hungaroring']);
+
+  let kerbA = 0xe11d26;
+  let kerbB = 0xf5f7fa;
+  let kerbC = null;
+  let runoffMode = 'stripes'; // 'stripes' | 'gravel' | 'painted'
+  let runoffAccentA = 0xe11d26;
+  let runoffAccentB = 0xfacc15;
+  let runoffBase = 0x454b54;
+
+  if (spaYellow.has(id)) {
+    kerbA = 0xe11d26;
+    kerbB = 0xfacc15;
+    runoffMode = 'stripes';
+    runoffAccentA = 0xef233c;
+    runoffAccentB = 0xfacc15;
+    runoffBase = 0x434952;
+  } else if (italyTri.has(id)) {
+    kerbA = 0xdc2626;
+    kerbB = 0xf5f7fa;
+    kerbC = 0x16a34a;
+    runoffMode = 'gravel';
+    runoffAccentA = 0x8b1d41; // Iconic Imola/Qatar burgundy apron
+    runoffAccentB = 0x16a34a;
+    runoffBase = 0xc2b197;
+  } else if (blueModern.has(id)) {
+    kerbA = 0x0284c7;
+    kerbB = 0xf5f7fa;
+    runoffMode = 'painted';
+    runoffAccentA = 0x0ea5e9; // Yas Marina / Miami blue painted runoff
+    runoffAccentB = 0xe11d26;
+    runoffBase = 0x3b4452;
+  } else if (burgundyModern.has(id)) {
+    kerbA = 0xdc2626;
+    kerbB = 0xf5f7fa;
+    runoffMode = 'painted';
+    runoffAccentA = 0x8b1d41; // Deep burgundy FIA apron
+    runoffAccentB = 0x0f766e;
+    runoffBase = 0x3f4650;
+  } else if (gravelClassic.has(id)) {
+    kerbA = 0xdc2626;
+    kerbB = 0xf5f7fa;
+    runoffMode = 'gravel';
+    runoffAccentA = 0xdc2626;
+    runoffAccentB = 0x15803d;
+    runoffBase = 0xc2b197;
+  }
+
+  return { kerbA, kerbB, kerbC, runoffMode, runoffAccentA, runoffAccentB, runoffBase };
+}
 
 export class CircuitTrack {
   constructor(scene, initialCircuitId = 'monza') {
@@ -27,36 +84,43 @@ export class CircuitTrack {
   }
 
   _createSharedMaterials() {
-    // Detailed 512x512 realistic F1 tarmac texture (aggregate grain + rubber groove + crisp white lines)
+    // 1) Sunlit Weathered F1 Tarmac (512x512): charcoal aggregate + rubbered racing grooves + crisp FIA white lines
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#2d3138';
+    ctx.fillStyle = '#383d46';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Subtle dark rubber racing tire grooves
-    ctx.fillStyle = 'rgba(18, 20, 24, 0.28)';
-    ctx.fillRect(108, 0, 68, 512);
-    ctx.fillRect(336, 0, 68, 512);
+    // Realistic dark rubbered-in racing line & tire grooves
+    ctx.fillStyle = 'rgba(22, 24, 30, 0.32)';
+    ctx.fillRect(92, 0, 84, 512);
+    ctx.fillRect(336, 0, 84, 512);
+    ctx.fillStyle = 'rgba(18, 20, 26, 0.22)';
+    ctx.fillRect(118, 0, 32, 512);
+    ctx.fillRect(362, 0, 32, 512);
 
-    // Fine realistic asphalt stone aggregate grain
-    for (let i = 0; i < 6500; i++) {
+    // Fine realistic asphalt stone aggregate micro-grain
+    for (let i = 0; i < 8500; i++) {
       const gx = Math.random() * 512;
       const gy = Math.random() * 512;
-      const v = 32 + Math.floor(Math.random() * 34);
-      ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+      const v = 42 + Math.floor(Math.random() * 34);
+      ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
       ctx.fillRect(gx, gy, 2, 2);
     }
 
-    // Crisp F1 white track-limit lines
-    ctx.fillStyle = '#f5f7fa';
-    ctx.fillRect(14, 0, 10, 512);
-    ctx.fillRect(488, 0, 10, 512);
+    // Subtle dark rubber marbles near track edges
+    ctx.fillStyle = 'rgba(20, 22, 26, 0.35)';
+    for (let i = 0; i < 650; i++) {
+      const gx = Math.random() > 0.5 ? (26 + Math.random() * 44) : (442 + Math.random() * 44);
+      const gy = Math.random() * 512;
+      ctx.fillRect(gx, gy, 2, 3);
+    }
 
-    // Subtle center seam
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-    ctx.fillRect(255, 0, 2, 512);
+    // Razor-crisp bright white FIA track-limit lines
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(10, 0, 12, 512);
+    ctx.fillRect(490, 0, 12, 512);
 
     const roadTex = new THREE.CanvasTexture(canvas);
     roadTex.wrapS = THREE.ClampToEdgeWrapping;
@@ -65,6 +129,120 @@ export class CircuitTrack {
     roadTex.magFilter = THREE.LinearFilter;
     roadTex.generateMipmaps = true;
     roadTex.anisotropy = 4;
+
+    // 2) Raked F1 Gravel Trap Texture (256x256)
+    const gravelCanvas = document.createElement('canvas');
+    gravelCanvas.width = 256;
+    gravelCanvas.height = 256;
+    const gctx = gravelCanvas.getContext('2d');
+    gctx.fillStyle = '#c4b399';
+    gctx.fillRect(0, 0, 256, 256);
+    gctx.fillStyle = 'rgba(155, 136, 110, 0.35)';
+    for (let x = 0; x < 256; x += 8) {
+      gctx.fillRect(x, 0, 3, 256);
+    }
+    for (let i = 0; i < 3200; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
+      gctx.fillStyle = Math.random() > 0.5 ? 'rgba(230,218,198,0.45)' : 'rgba(120,104,84,0.4)';
+      gctx.fillRect(x, y, 2, 2);
+    }
+    const gravelTex = new THREE.CanvasTexture(gravelCanvas);
+    gravelTex.wrapS = THREE.RepeatWrapping;
+    gravelTex.wrapT = THREE.RepeatWrapping;
+    gravelTex.anisotropy = 4;
+
+    // 3) Authentic F1 Trackside Sponsor Barrier Atlas (1024x128) — Emerald Green, Crimson, Burgundy, Teal, Navy
+    const spCanvas = document.createElement('canvas');
+    spCanvas.width = 1024;
+    spCanvas.height = 128;
+    const sctx = spCanvas.getContext('2d');
+    const panels = [
+      { bg: '#0b6623', fg: '#facc15', text: 'CHRONO GP' },
+      { bg: '#dc2626', fg: '#ffffff', text: 'P-ZERO' },
+      { bg: '#7f1d3a', fg: '#ffffff', text: 'AIRWAYS GP' },
+      { bg: '#0f766e', fg: '#ffffff', text: 'APEX FUEL' },
+      { bg: '#141821', fg: '#dc2626', text: 'RACE! F1' }
+    ];
+    const pw = 1024 / panels.length;
+    panels.forEach((p, idx) => {
+      const x0 = idx * pw;
+      sctx.fillStyle = p.bg;
+      sctx.fillRect(x0, 0, pw + 1, 128);
+      sctx.fillStyle = 'rgba(255,255,255,0.14)';
+      sctx.fillRect(x0, 0, pw, 8);
+      sctx.fillStyle = 'rgba(0,0,0,0.22)';
+      sctx.fillRect(x0, 118, pw, 10);
+      sctx.fillStyle = '#ffffff';
+      sctx.fillRect(x0, 0, 3, 128);
+      sctx.font = '900 32px system-ui, sans-serif';
+      sctx.fillStyle = p.fg;
+      sctx.textAlign = 'center';
+      sctx.textBaseline = 'middle';
+      sctx.fillText(p.text, x0 + pw * 0.5, 66);
+    });
+    const sponsorTex = new THREE.CanvasTexture(spCanvas);
+    sponsorTex.wrapS = THREE.RepeatWrapping;
+    sponsorTex.wrapT = THREE.ClampToEdgeWrapping;
+    sponsorTex.anisotropy = 4;
+
+    // 4) Crowded Grandstand Spectator Texture (256x128)
+    const crCanvas = document.createElement('canvas');
+    crCanvas.width = 256;
+    crCanvas.height = 128;
+    const crctx = crCanvas.getContext('2d');
+    crctx.fillStyle = '#64748b';
+    crctx.fillRect(0, 0, 256, 128);
+    const fanColors = ['#dc2626', '#facc15', '#ffffff', '#2563eb', '#f97316', '#22c55e', '#1e293b', '#38bdf8'];
+    for (let row = 0; row < 14; row++) {
+      const ry = 4 + row * 9;
+      crctx.fillStyle = '#475569';
+      crctx.fillRect(0, ry + 5, 256, 2);
+      for (let col = 0; col < 52; col++) {
+        if (Math.random() < 0.14) continue;
+        crctx.fillStyle = fanColors[Math.floor(Math.random() * fanColors.length)];
+        crctx.fillRect(2 + col * 5 + (row % 2), ry, 3, 5);
+      }
+    }
+    const crowdTex = new THREE.CanvasTexture(crCanvas);
+    crowdTex.wrapS = THREE.RepeatWrapping;
+    crowdTex.wrapT = THREE.RepeatWrapping;
+
+    // 5) Overhead F1 Sponsor Bridge Banner Texture (512x64)
+    const brCanvas = document.createElement('canvas');
+    brCanvas.width = 512;
+    brCanvas.height = 64;
+    const bctx = brCanvas.getContext('2d');
+    bctx.fillStyle = '#14161a';
+    bctx.fillRect(0, 0, 512, 64);
+    bctx.fillStyle = '#dc2626';
+    bctx.fillRect(0, 0, 512, 7);
+    bctx.fillRect(0, 57, 512, 7);
+    bctx.font = '900 28px system-ui, sans-serif';
+    bctx.fillStyle = '#ffffff';
+    bctx.textAlign = 'center';
+    bctx.textBaseline = 'middle';
+    bctx.fillText('RACE!   •   FORMULA 1 GRAND PRIX', 256, 33);
+    const bridgeBannerTex = new THREE.CanvasTexture(brCanvas);
+
+    // 6) Braking Marker Board Textures (150, 100, 50)
+    const makeBrakeBoardMat = (num) => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 96;
+      const x = c.getContext('2d');
+      x.fillStyle = '#ffffff';
+      x.fillRect(0, 0, 128, 96);
+      x.strokeStyle = '#111317';
+      x.lineWidth = 8;
+      x.strokeRect(4, 4, 120, 88);
+      x.font = '900 50px system-ui, sans-serif';
+      x.fillStyle = '#111317';
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillText(String(num), 64, 52);
+      return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+    };
 
     const checkCanvas = document.createElement('canvas');
     checkCanvas.width = 256;
@@ -80,23 +258,33 @@ export class CircuitTrack {
 
     this.mats = {
       road: new THREE.MeshLambertMaterial({ map: roadTex }),
-      runoff: new THREE.MeshLambertMaterial({ color: 0x4b515c }),
+      runoff: new THREE.MeshLambertMaterial({ vertexColors: true }),
+      gravel: new THREE.MeshLambertMaterial({ map: gravelTex }),
       bridgeDeck: new THREE.MeshLambertMaterial({ color: 0x9ca3af }),
       vertexLambert: new THREE.MeshLambertMaterial({ vertexColors: true }),
+      wallSponsor: new THREE.MeshLambertMaterial({ map: sponsorTex }),
+      wallConcrete: new THREE.MeshLambertMaterial({ color: 0xd0d5dd }),
       checkered: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(checkCanvas) }),
+      gridPaint: new THREE.MeshBasicMaterial({ color: 0xf8fafc }),
       gantryFrame: new THREE.MeshLambertMaterial({ color: 0x1f232a }),
       gantryRed: new THREE.MeshBasicMaterial({ color: 0xd92626 }),
+      bridgeBanner: new THREE.MeshBasicMaterial({ map: bridgeBannerTex }),
+      brake150: makeBrakeBoardMat(150),
+      brake100: makeBrakeBoardMat(100),
+      brake50: makeBrakeBoardMat(50),
       fencePost: new THREE.MeshLambertMaterial({ color: 0x64748b }),
-      trunk: new THREE.MeshLambertMaterial({ color: 0x6b4f3a }),
-      crownA: new THREE.MeshLambertMaterial({ color: 0x357a3e }),
-      crownB: new THREE.MeshLambertMaterial({ color: 0x438f4c }),
+      trunk: new THREE.MeshLambertMaterial({ color: 0x5c4632 }),
+      crownA: new THREE.MeshLambertMaterial({ color: 0x2f6b32 }),
+      crownB: new THREE.MeshLambertMaterial({ color: 0x457f3b }),
       standConcrete: new THREE.MeshLambertMaterial({ color: 0xd1d5db }),
       standRoof: new THREE.MeshLambertMaterial({ color: 0x1f242b }),
-      standSeatsRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
-      standSeatsBlue: new THREE.MeshLambertMaterial({ color: 0x2563eb }),
-      standSeatsYellow: new THREE.MeshLambertMaterial({ color: 0xeab308 }),
+      standCrowd: new THREE.MeshLambertMaterial({ map: crowdTex }),
       pitWall: new THREE.MeshLambertMaterial({ color: 0xf1f5f9 }),
-      pitDark: new THREE.MeshLambertMaterial({ color: 0x181b20 })
+      pitDark: new THREE.MeshLambertMaterial({ color: 0x181b20 }),
+      paddockWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+      paddockTruckRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+      paddockTruckBlue: new THREE.MeshLambertMaterial({ color: 0x1e3a8a }),
+      paddockAsphalt: new THREE.MeshLambertMaterial({ color: 0x3b4049 })
     };
   }
 
@@ -122,6 +310,7 @@ export class CircuitTrack {
     if (this.circuit && this.circuit.id === nextCircuit.id) return this.circuit;
 
     this.circuit = nextCircuit;
+    this.theme = getCircuitTheme(nextCircuit.id);
     this.samples = [];
     this._clearTrackMeshes();
 
@@ -131,6 +320,8 @@ export class CircuitTrack {
     this._buildF1RacingLine();
     this._buildF1BarrierWalls();
     this._buildStartFinishGantry();
+    this._buildOverheadSponsorBridges();
+    this._buildBrakingMarkerBoards();
     this._buildF1GrandstandsAndPitBuilding();
     this._buildInstancedTrees();
 
@@ -261,28 +452,201 @@ export class CircuitTrack {
   }
 
   _buildRoadCurbsAndRunoff() {
-    // 1) Runoff tarmac
-    const runoffPos = [];
-    const runoffIdx = [];
-    for (let i = 0; i <= SAMPLES; i++) {
-      const s = this.samples[i % SAMPLES];
-      const y = s.y + 0.03;
-      runoffPos.push(
-        s.x - s.rx * s.wallLeft, y, s.z - s.rz * s.wallLeft,
-        s.x + s.rx * s.wallRight, y, s.z + s.rz * s.wallRight
-      );
-      if (i < SAMPLES) {
-        const b = i * 2;
-        runoffIdx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
-      }
+    const theme = this.theme || getCircuitTheme(this.circuit?.id);
+
+    // Precompute signed corner curvature per sample so outside runoff gets sweeping FIA stripes/gravel
+    // and inside apex gets emerald-green FIA astroturf (just like Spa Eau Rouge & Imola)!
+    const turnCurv = new Float32Array(SAMPLES);
+    for (let i = 0; i < SAMPLES; i++) {
+      const prev = this.samples[(i - 3 + SAMPLES) % SAMPLES];
+      const next = this.samples[(i + 3) % SAMPLES];
+      let dH = next.heading - prev.heading;
+      while (dH > Math.PI) dH -= Math.PI * 2;
+      while (dH < -Math.PI) dH += Math.PI * 2;
+      turnCurv[i] = dH;
     }
+
+    // 1) Multi-Band Painted FIA Runoff + Emerald Astroturf + Gravel Traps
+    const runoffPos = [];
+    const runoffColors = [];
+    const gravelPos = [];
+    const gravelUvs = [];
+
+    const colBase = new THREE.Color(0x464c56);
+    const colStripeA = new THREE.Color(theme.runoffAccentA);
+    const colStripeB = new THREE.Color(theme.runoffAccentB);
+    const colWhite = new THREE.Color(0xf5f7fa);
+    const colAstro = new THREE.Color(0x16a34a);
+    const colDarkBand = new THREE.Color(0x363b44);
+
+    const pushColoredQuad = (arrPos, arrCol, p0, p1, p2, p3, c, flip) => {
+      const verts = flip ? [p1, p0, p3, p3, p0, p2] : [p0, p1, p2, p2, p1, p3];
+      for (const p of verts) {
+        arrPos.push(p[0], p[1], p[2]);
+        arrCol.push(c.r, c.g, c.b);
+      }
+    };
+
+    for (let i = 0; i < SAMPLES; i++) {
+      const a = this.samples[i];
+      const b = this.samples[(i + 1) % SAMPLES];
+      const k = turnCurv[i];
+      const absK = Math.abs(k);
+      const isCorner = absK > 0.14;
+      const isSharpCorner = absK > 0.24;
+
+      // Center bed under road (prevents any seam under tarmac)
+      const ay = a.y + 0.025;
+      const by = b.y + 0.025;
+      const cL0 = [a.x - a.rx * a.halfRoad, ay, a.z - a.rz * a.halfRoad];
+      const cR0 = [a.x + a.rx * a.halfRoad, ay, a.z + a.rz * a.halfRoad];
+      const cL1 = [b.x - b.rx * b.halfRoad, by, b.z - b.rz * b.halfRoad];
+      const cR1 = [b.x + b.rx * b.halfRoad, by, b.z + b.rz * b.halfRoad];
+      pushColoredQuad(runoffPos, runoffColors, cL0, cR0, cL1, cR1, colBase, false);
+
+      [-1, 1].forEach((side) => {
+        const aMax = side > 0 ? a.wallRight : a.wallLeft;
+        const bMax = side > 0 ? b.wallRight : b.wallLeft;
+        const aStart = Math.min(aMax, a.halfRoad + CURB_WIDTH * 0.85);
+        const bStart = Math.min(bMax, b.halfRoad + CURB_WIDTH * 0.85);
+        const aSpan = Math.max(0.1, aMax - aStart);
+        const bSpan = Math.max(0.1, bMax - bStart);
+
+        // Right turn (k > 0) => right (+1) is inside apex, left (-1) is outside runoff
+        const isInsideApex = isCorner && ((k > 0 && side > 0) || (k < 0 && side < 0));
+        const isOutsideCorner = isCorner && !isInsideApex;
+        const flip = side < 0;
+
+        if (isInsideApex) {
+          // Iconic Emerald Green FIA Astroturf hugging the inside kerb + dark tarmac behind
+          const split = 0.45;
+          const aMid = aStart + aSpan * split;
+          const bMid = bStart + bSpan * split;
+          const p0 = [a.x + a.rx * aStart * side, ay + 0.01, a.z + a.rz * aStart * side];
+          const p1 = [a.x + a.rx * aMid * side, ay + 0.01, a.z + a.rz * aMid * side];
+          const p2 = [b.x + b.rx * bStart * side, by + 0.01, b.z + b.rz * bStart * side];
+          const p3 = [b.x + b.rx * bMid * side, by + 0.01, b.z + b.rz * bMid * side];
+          pushColoredQuad(runoffPos, runoffColors, p0, p1, p2, p3, colAstro, flip);
+
+          const p4 = [a.x + a.rx * aMax * side, ay, a.z + a.rz * aMax * side];
+          const p5 = [b.x + b.rx * bMax * side, by, b.z + b.rz * bMax * side];
+          pushColoredQuad(runoffPos, runoffColors, p1, p4, p3, p5, colBase, flip);
+        } else if (isOutsideCorner && theme.runoffMode === 'stripes') {
+          // Dramatic Spa Eau Rouge / Austria sweeping 4-band FIA painted runoff stripes!
+          const bands = [
+            { f0: 0.0, f1: 0.22, col: colStripeA },
+            { f0: 0.22, f1: 0.44, col: colDarkBand },
+            { f0: 0.44, f1: 0.72, col: colStripeA },
+            { f0: 0.72, f1: 0.86, col: colWhite },
+            { f0: 0.86, f1: 1.0, col: colStripeB }
+          ];
+          for (const band of bands) {
+            const a0 = (aStart + aSpan * band.f0) * side;
+            const a1 = (aStart + aSpan * band.f1) * side;
+            const b0 = (bStart + bSpan * band.f0) * side;
+            const b1 = (bStart + bSpan * band.f1) * side;
+            pushColoredQuad(
+              runoffPos, runoffColors,
+              [a.x + a.rx * a0, ay + 0.008, a.z + a.rz * a0],
+              [a.x + a.rx * a1, ay + 0.008, a.z + a.rz * a1],
+              [b.x + b.rx * b0, by + 0.008, b.z + b.rz * b0],
+              [b.x + b.rx * b1, by + 0.008, b.z + b.rz * b1],
+              band.col,
+              flip
+            );
+          }
+        } else if (isOutsideCorner && theme.runoffMode === 'gravel' && isSharpCorner && aSpan > 2.0) {
+          // Classic Imola / Monza / Suzuka: painted apron behind kerb + raked sand gravel trap!
+          const aMid = aStart + aSpan * 0.28;
+          const bMid = bStart + bSpan * 0.28;
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aStart * side, ay + 0.008, a.z + a.rz * aStart * side],
+            [a.x + a.rx * aMid * side, ay + 0.008, a.z + a.rz * aMid * side],
+            [b.x + b.rx * bStart * side, by + 0.008, b.z + b.rz * bStart * side],
+            [b.x + b.rx * bMid * side, by + 0.008, b.z + b.rz * bMid * side],
+            colStripeA,
+            flip
+          );
+          const g0 = [a.x + a.rx * aMid * side, ay + 0.012, a.z + a.rz * aMid * side];
+          const g1 = [a.x + a.rx * aMax * side, ay + 0.012, a.z + a.rz * aMax * side];
+          const g2 = [b.x + b.rx * bMid * side, by + 0.012, b.z + b.rz * bMid * side];
+          const g3 = [b.x + b.rx * bMax * side, by + 0.012, b.z + b.rz * bMax * side];
+          const gVerts = flip ? [g1, g0, g3, g3, g0, g2] : [g0, g1, g2, g2, g1, g3];
+          const u0 = i * 0.55;
+          const u1 = (i + 1) * 0.55;
+          const gUvList = flip
+            ? [[1, u0], [0, u0], [1, u1], [1, u1], [0, u0], [0, u1]]
+            : [[0, u0], [1, u0], [0, u1], [0, u1], [1, u0], [1, u1]];
+          for (let g = 0; g < 6; g++) {
+            gravelPos.push(gVerts[g][0], gVerts[g][1], gVerts[g][2]);
+            gravelUvs.push(gUvList[g][0], gUvList[g][1]);
+          }
+        } else if (isOutsideCorner) {
+          // Modern Painted FIA Runoff (Yas Marina Blue / Burgundy / Teal) + crisp white inner accent
+          const aMid = aStart + aSpan * 0.16;
+          const bMid = bStart + bSpan * 0.16;
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aStart * side, ay + 0.008, a.z + a.rz * aStart * side],
+            [a.x + a.rx * aMid * side, ay + 0.008, a.z + a.rz * aMid * side],
+            [b.x + b.rx * bStart * side, by + 0.008, b.z + b.rz * bStart * side],
+            [b.x + b.rx * bMid * side, by + 0.008, b.z + b.rz * bMid * side],
+            colWhite,
+            flip
+          );
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aMid * side, ay + 0.008, a.z + a.rz * aMid * side],
+            [a.x + a.rx * aMax * side, ay + 0.008, a.z + a.rz * aMax * side],
+            [b.x + b.rx * bMid * side, by + 0.008, b.z + b.rz * bMid * side],
+            [b.x + b.rx * bMax * side, by + 0.008, b.z + b.rz * bMax * side],
+            colStripeA,
+            flip
+          );
+        } else {
+          // Clean straight runoff tarmac with subtle green verge near outer barrier
+          const aMid = aStart + aSpan * 0.72;
+          const bMid = bStart + bSpan * 0.72;
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aStart * side, ay, a.z + a.rz * aStart * side],
+            [a.x + a.rx * aMid * side, ay, a.z + a.rz * aMid * side],
+            [b.x + b.rx * bStart * side, by, b.z + b.rz * bStart * side],
+            [b.x + b.rx * bMid * side, by, b.z + b.rz * bMid * side],
+            colBase,
+            flip
+          );
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aMid * side, ay, a.z + a.rz * aMid * side],
+            [a.x + a.rx * aMax * side, ay, a.z + a.rz * aMax * side],
+            [b.x + b.rx * bMid * side, by, b.z + b.rz * bMid * side],
+            [b.x + b.rx * bMax * side, by, b.z + b.rz * bMax * side],
+            colDarkBand,
+            flip
+          );
+        }
+      });
+    }
+
     const runoffGeo = new THREE.BufferGeometry();
     runoffGeo.setAttribute('position', new THREE.Float32BufferAttribute(runoffPos, 3));
-    runoffGeo.setIndex(runoffIdx);
+    runoffGeo.setAttribute('color', new THREE.Float32BufferAttribute(runoffColors, 3));
     runoffGeo.computeVertexNormals();
     const runoffMesh = new THREE.Mesh(runoffGeo, this.mats.runoff);
     runoffMesh.receiveShadow = true;
     this.rootGroup.add(runoffMesh);
+
+    if (gravelPos.length > 0) {
+      const gGeo = new THREE.BufferGeometry();
+      gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gravelPos, 3));
+      gGeo.setAttribute('uv', new THREE.Float32BufferAttribute(gravelUvs, 2));
+      gGeo.computeVertexNormals();
+      const gMesh = new THREE.Mesh(gGeo, this.mats.gravel);
+      gMesh.receiveShadow = true;
+      this.rootGroup.add(gMesh);
+    }
 
     // Bridge deck underside for Suzuka overpass
     if (this.circuit.hasOverpass) {
@@ -324,7 +688,7 @@ export class CircuitTrack {
         s.x - s.rx * s.halfRoad, y, s.z - s.rz * s.halfRoad,
         s.x + s.rx * s.halfRoad, y, s.z + s.rz * s.halfRoad
       );
-      const v = i * 0.48;
+      const v = i * 0.56;
       roadUvs.push(0, v, 1, v);
       if (i < SAMPLES) {
         const b = i * 2;
@@ -340,16 +704,23 @@ export class CircuitTrack {
     roadMesh.receiveShadow = true;
     this.rootGroup.add(roadMesh);
 
-    // 3) F1 Red & White Kerbs
+    // 3) Authentic Per-Circuit FIA Striped Kerbs (Red/Yellow for Spa/Austria, Tricolore for Imola/Monza, Blue/White for Yas!)
     const curbPos = [];
     const curbColors = [];
-    const colRed = new THREE.Color(0xd92626);
-    const colWhite = new THREE.Color(0xf2f4f7);
+    const colKerbA = new THREE.Color(theme.kerbA);
+    const colKerbB = new THREE.Color(theme.kerbB);
+    const colKerbC = theme.kerbC ? new THREE.Color(theme.kerbC) : null;
 
     for (let i = 0; i < SAMPLES; i++) {
       const a = this.samples[i];
       const b = this.samples[(i + 1) % SAMPLES];
-      const c = i % 2 === 0 ? colRed : colWhite;
+      let c;
+      if (colKerbC) {
+        const m = i % 3;
+        c = m === 0 ? colKerbA : m === 1 ? colKerbB : colKerbC;
+      } else {
+        c = i % 2 === 0 ? colKerbA : colKerbB;
+      }
 
       [-1, 1].forEach((side) => {
         const aMax = side > 0 ? a.wallRight : a.wallLeft;
@@ -359,10 +730,10 @@ export class CircuitTrack {
         const bInner = b.halfRoad * side;
         const bOuter = Math.min(bMax, b.halfRoad + CURB_WIDTH) * side;
 
-        const p0 = [a.x + a.rx * aInner, a.y + 0.09, a.z + a.rz * aInner];
-        const p1 = [a.x + a.rx * aOuter, a.y + 0.09, a.z + a.rz * aOuter];
-        const p2 = [b.x + b.rx * bInner, b.y + 0.09, b.z + b.rz * bInner];
-        const p3 = [b.x + b.rx * bOuter, b.y + 0.09, b.z + b.rz * bOuter];
+        const p0 = [a.x + a.rx * aInner, a.y + 0.095, a.z + a.rz * aInner];
+        const p1 = [a.x + a.rx * aOuter, a.y + 0.095, a.z + a.rz * aOuter];
+        const p2 = [b.x + b.rx * bInner, b.y + 0.095, b.z + b.rz * bInner];
+        const p3 = [b.x + b.rx * bOuter, b.y + 0.095, b.z + b.rz * bOuter];
 
         const tris = side > 0 ? [p0, p1, p2, p2, p1, p3] : [p1, p0, p3, p3, p0, p2];
         for (const p of tris) {
@@ -583,26 +954,32 @@ export class CircuitTrack {
   }
 
   _buildF1BarrierWalls() {
-    const pos = [];
-    const colors = [];
-    const wallThickness = 0.75;
+    // Inner face uses authentic F1 trackside sponsor boards (CHRONO GP green, P-ZERO red, AIRWAYS burgundy, etc.)
+    // Top & outer faces use crisp FIA concrete barriers (only 2 single draw calls for the entire circuit!).
+    const spPos = [];
+    const spUvs = [];
+    const concPos = [];
+    const wallThickness = 0.78;
 
-    const colConcrete = new THREE.Color(0xd0d5dd);
-    const colRed = new THREE.Color(0xd92626);
-    const colWhite = new THREE.Color(0xf5f7fa);
-
-    const pushQuad = (p0, p1, p2, p3, color) => {
+    const pushUvQuad = (p0, p1, p2, p3, u0, u1) => {
       const verts = [p0, p1, p2, p2, p1, p3];
-      for (const p of verts) {
-        pos.push(p[0], p[1], p[2]);
-        colors.push(color.r, color.g, color.b);
+      const uvs = [[u0, 0], [u0, 1], [u1, 0], [u1, 0], [u0, 1], [u1, 1]];
+      for (let k = 0; k < 6; k++) {
+        spPos.push(verts[k][0], verts[k][1], verts[k][2]);
+        spUvs.push(uvs[k][0], uvs[k][1]);
       }
+    };
+
+    const pushConcQuad = (p0, p1, p2, p3) => {
+      const verts = [p0, p1, p2, p2, p1, p3];
+      for (const p of verts) concPos.push(p[0], p[1], p[2]);
     };
 
     for (let i = 0; i < SAMPLES; i++) {
       const a = this.samples[i];
       const b = this.samples[(i + 1) % SAMPLES];
-      const panelColor = Math.floor(i / 3) % 2 === 0 ? colRed : colWhite;
+      const u0 = i * 0.14;
+      const u1 = (i + 1) * 0.14;
 
       [-1, 1].forEach((side) => {
         const aOff = (side > 0 ? a.wallRight : a.wallLeft) * side;
@@ -621,24 +998,27 @@ export class CircuitTrack {
         const bOutTop = [b.x + b.rx * bOut, b.y + WALL_HEIGHT, b.z + b.rz * bOut];
 
         if (side > 0) {
-          pushQuad(aInBot, aInTop, bInBot, bInTop, panelColor);
-          pushQuad(aInTop, aOutTop, bInTop, bOutTop, colConcrete);
-          pushQuad(aOutTop, aOutBot, bOutTop, bOutBot, colConcrete);
+          pushUvQuad(aInBot, aInTop, bInBot, bInTop, u0, u1);
+          pushConcQuad(aInTop, aOutTop, bInTop, bOutTop);
+          pushConcQuad(aOutTop, aOutBot, bOutTop, bOutBot);
         } else {
-          pushQuad(aInTop, aInBot, bInTop, bInBot, panelColor);
-          pushQuad(aOutTop, aInTop, bOutTop, bInTop, colConcrete);
-          pushQuad(aOutBot, aOutTop, bOutBot, bOutTop, colConcrete);
+          pushUvQuad(bInBot, bInTop, aInBot, aInTop, u0, u1);
+          pushConcQuad(aOutTop, aInTop, bOutTop, bInTop);
+          pushConcQuad(aOutBot, aOutTop, bOutBot, bOutTop);
         }
       });
     }
 
-    const wallGeo = new THREE.BufferGeometry();
-    wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    wallGeo.computeVertexNormals();
-    const wallMesh = new THREE.Mesh(wallGeo, this.mats.vertexLambert);
-    wallMesh.castShadow = false;
-    this.rootGroup.add(wallMesh);
+    const spGeo = new THREE.BufferGeometry();
+    spGeo.setAttribute('position', new THREE.Float32BufferAttribute(spPos, 3));
+    spGeo.setAttribute('uv', new THREE.Float32BufferAttribute(spUvs, 2));
+    spGeo.computeVertexNormals();
+    this.rootGroup.add(new THREE.Mesh(spGeo, this.mats.wallSponsor));
+
+    const concGeo = new THREE.BufferGeometry();
+    concGeo.setAttribute('position', new THREE.Float32BufferAttribute(concPos, 3));
+    concGeo.computeVertexNormals();
+    this.rootGroup.add(new THREE.Mesh(concGeo, this.mats.wallConcrete));
   }
 
   _buildStartFinishGantry() {
@@ -649,7 +1029,7 @@ export class CircuitTrack {
 
     const lineMesh = new THREE.Mesh(new THREE.PlaneGeometry(start.halfRoad * 2, 4.0), this.mats.checkered);
     lineMesh.rotation.x = -Math.PI / 2;
-    lineMesh.position.y = 0.085;
+    lineMesh.position.y = 0.088;
     gantry.add(lineMesh);
 
     const leftSpan = start.wallLeft + 0.6;
@@ -658,24 +1038,126 @@ export class CircuitTrack {
     const midX = (rightSpan - leftSpan) * 0.5;
 
     [-leftSpan, rightSpan].forEach((px) => {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 10.2, 1.1), this.mats.gantryFrame);
-      pillar.position.set(px, 5.1, 0);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 10.6, 1.1), this.mats.gantryFrame);
+      pillar.position.set(px, 5.3, 0);
       pillar.castShadow = true;
       gantry.add(pillar);
     });
 
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(totalSpan + 1.6, 1.9, 1.3), this.mats.gantryFrame);
-    beam.position.set(midX, 9.6, 0);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(totalSpan + 1.6, 2.2, 1.4), this.mats.gantryFrame);
+    beam.position.set(midX, 9.8, 0);
     beam.castShadow = true;
     gantry.add(beam);
 
+    // Overhead RACE! F1 banner on gantry
+    const bannerGeo = new THREE.PlaneGeometry(Math.min(totalSpan - 2, 26), 1.4);
+    const bannerFront = new THREE.Mesh(bannerGeo, this.mats.bridgeBanner);
+    bannerFront.position.set(midX, 10.4, 0.72);
+    gantry.add(bannerFront);
+
     for (let i = -2; i <= 2; i++) {
-      const pod = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.6, 0.2), this.mats.gantryRed);
-      pod.position.set(midX + i * 2.1, 9.6, 0.72);
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.55, 0.2), this.mats.gantryRed);
+      pod.position.set(midX + i * 2.1, 9.05, 0.73);
       gantry.add(pod);
     }
 
     this.rootGroup.add(gantry);
+
+    // Paint 8 crisp white FIA Starting Grid Boxes right on the tarmac!
+    const gridBarGeo = new THREE.PlaneGeometry(2.6, 0.24);
+    const gridSideGeo = new THREE.PlaneGeometry(0.22, 1.5);
+    gridBarGeo.rotateX(-Math.PI / 2);
+    gridSideGeo.rotateX(-Math.PI / 2);
+    for (let slot = 0; slot < 8; slot++) {
+      const st = this.getStartTransform(slot);
+      const box = new THREE.Group();
+      box.position.set(st.x, st.y + 0.085, st.z);
+      box.rotation.y = -st.heading;
+      const front = new THREE.Mesh(gridBarGeo, this.mats.gridPaint);
+      front.position.set(0, 0, -2.9);
+      const leftS = new THREE.Mesh(gridSideGeo, this.mats.gridPaint);
+      leftS.position.set(-1.25, 0, -2.2);
+      const rightS = new THREE.Mesh(gridSideGeo, this.mats.gridPaint);
+      rightS.position.set(1.25, 0, -2.2);
+      box.add(front, leftS, rightS);
+      this.rootGroup.add(box);
+    }
+  }
+
+  _buildOverheadSponsorBridges() {
+    // 3 realistic F1 overhead pedestrian/sponsor bridges spaced around the circuit (like Imola Photo 2!)
+    const fracs = [0.26, 0.54, 0.79];
+    for (const f of fracs) {
+      const idx = Math.floor(SAMPLES * f);
+      const s = this.samples[idx];
+      if (s.y > 0.5) continue; // skip Suzuka elevated overpass
+
+      const bridge = new THREE.Group();
+      bridge.position.set(s.x, s.y, s.z);
+      bridge.rotation.y = -s.heading;
+
+      const leftSpan = s.wallLeft + 0.8;
+      const rightSpan = s.wallRight + 0.8;
+      const totalSpan = leftSpan + rightSpan;
+      const midX = (rightSpan - leftSpan) * 0.5;
+
+      [-leftSpan, rightSpan].forEach((px) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.1, 8.6, 1.6), this.mats.gantryFrame);
+        leg.position.set(px, 4.3, 0);
+        bridge.add(leg);
+      });
+
+      const spanDeck = new THREE.Mesh(new THREE.BoxGeometry(totalSpan + 1.8, 2.0, 2.2), this.mats.gantryFrame);
+      spanDeck.position.set(midX, 8.2, 0);
+      bridge.add(spanDeck);
+
+      const signGeo = new THREE.PlaneGeometry(Math.min(totalSpan - 1, 24), 1.6);
+      const signF = new THREE.Mesh(signGeo, this.mats.bridgeBanner);
+      signF.position.set(midX, 8.2, 1.12);
+      const signB = new THREE.Mesh(signGeo, this.mats.bridgeBanner);
+      signB.position.set(midX, 8.2, -1.12);
+      signB.rotation.y = Math.PI;
+      bridge.add(signF, signB);
+
+      this.rootGroup.add(bridge);
+    }
+  }
+
+  _buildBrakingMarkerBoards() {
+    // Authentic FIA 150m / 100m / 50m braking boards placed automatically before major heavy-braking corners!
+    const boardGeo = new THREE.BoxGeometry(1.7, 1.25, 0.14);
+    const mats = [this.mats.brake150, this.mats.brake100, this.mats.brake50];
+    const offsets = [14, 9, 5]; // samples before corner apex
+
+    let lastZone = -40;
+    for (let i = 20; i < SAMPLES - 12; i++) {
+      const vNow = this.targetSpeeds[i];
+      const vPrev = this.targetSpeeds[(i - 10 + SAMPLES) % SAMPLES];
+      if (vPrev - vNow > 22 && vNow < 42 && i - lastZone > 36) {
+        lastZone = i;
+        // Determine outside side of upcoming turn
+        const a = this.samples[i];
+        const b = this.samples[(i + 4) % SAMPLES];
+        let dH = b.heading - a.heading;
+        while (dH > Math.PI) dH -= Math.PI * 2;
+        while (dH < -Math.PI) dH += Math.PI * 2;
+        const outside = dH >= 0 ? -1 : 1;
+
+        offsets.forEach((off, bIdx) => {
+          const s = this.samples[(i - off + SAMPLES) % SAMPLES];
+          if (s.y > 0.5) return;
+          const wallOff = (outside > 0 ? s.wallRight : s.wallLeft) - 0.5;
+          const board = new THREE.Mesh(boardGeo, mats[bIdx]);
+          board.position.set(
+            s.x + s.rx * wallOff * outside,
+            s.y + WALL_HEIGHT + 0.65,
+            s.z + s.rz * wallOff * outside
+          );
+          board.rotation.y = -s.heading;
+          this.rootGroup.add(board);
+        });
+      }
+    }
   }
 
   _isClearOfTrack(x, z, minClearance) {
@@ -738,9 +1220,9 @@ export class CircuitTrack {
 
       const baseInst = new THREE.InstancedMesh(new THREE.BoxGeometry(11, 2.2, len), this.mats.standConcrete, count);
       const backInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 9.5, len), this.mats.standConcrete, count);
-      const tier1Inst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 1.4, len - 1), this.mats.standSeatsRed, count);
-      const tier2Inst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 1.4, len - 1), this.mats.standSeatsBlue, count);
-      const tier3Inst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 1.4, len - 1), this.mats.standSeatsYellow, count);
+      const tier1Inst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 1.5, len - 1), this.mats.standCrowd, count);
+      const tier2Inst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 1.5, len - 1), this.mats.standCrowd, count);
+      const tier3Inst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 1.5, len - 1), this.mats.standCrowd, count);
       const roofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(12.5, 0.65, len + 1), this.mats.standRoof, count);
 
       const parent = new THREE.Object3D();
@@ -804,6 +1286,42 @@ export class CircuitTrack {
       });
 
       this.rootGroup.add(bodyInst, roofInst, bayInst);
+
+      // Authentic F1 Paddock & Hospitality Compound behind the Pit Building (motorhomes + team trucks like Photo 2!)
+      const motorhomeInst = new THREE.InstancedMesh(new THREE.BoxGeometry(8.5, 4.4, 14), this.mats.paddockWhite, count);
+      const truckRedInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 3.6, 11), this.mats.paddockTruckRed, count);
+      const truckBlueInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 3.6, 11), this.mats.paddockTruckBlue, count);
+      const padApronInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(34, 34), this.mats.paddockAsphalt, count);
+
+      pitSpots.forEach((p, idx) => {
+        parent.position.set(p.x, 0, p.z);
+        parent.rotation.set(0, p.rotY, 0);
+        parent.updateMatrix();
+
+        child.position.set(16, 0.04, 0);
+        child.rotation.set(-Math.PI / 2, 0, 0);
+        child.updateMatrix();
+        parent.updateMatrixWorld(true);
+        padApronInst.setMatrixAt(idx, child.matrixWorld);
+
+        child.rotation.set(0, 0, 0);
+        child.position.set(15, 2.2, -7.5);
+        child.updateMatrix();
+        parent.updateMatrixWorld(true);
+        motorhomeInst.setMatrixAt(idx, child.matrixWorld);
+
+        child.position.set(22, 1.8, 6.5);
+        child.updateMatrix();
+        parent.updateMatrixWorld(true);
+        truckRedInst.setMatrixAt(idx, child.matrixWorld);
+
+        child.position.set(27, 1.8, -5.5);
+        child.updateMatrix();
+        parent.updateMatrixWorld(true);
+        truckBlueInst.setMatrixAt(idx, child.matrixWorld);
+      });
+
+      this.rootGroup.add(padApronInst, motorhomeInst, truckRedInst, truckBlueInst);
     }
   }
 

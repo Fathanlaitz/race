@@ -512,7 +512,7 @@ export class CarModel {
     this.accentMat.color.set(team.accent);
   }
 
-  updateVisuals(state, dt, { onRoad = true, tireScrub = 0 } = {}) {
+  updateVisuals(state, dt, { onRoad = true, tireScrub = 0, onKerb = false } = {}) {
     const cy = state.y ?? 0;
     this.root.position.set(state.x, cy + 0.06, state.z);
     this.root.rotation.y = -state.heading;
@@ -550,6 +550,37 @@ export class CarModel {
     this.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.bodyPivot.rotation.z, targetRoll, dt * 12) + this.crashRecoilZ;
     this.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.bodyPivot.rotation.x, targetPitch, dt * 10) + this.crashRecoilX;
     this.bodyPivot.rotation.y = this.crashYawJolt;
+
+    // Authentic F1 Titanium Skid-Block Sparks spraying under the rear plank at >235 km/h or over kerbs!
+    const speedKmh = (state.speed || 0) * 3.6;
+    const sparkChance = (onRoad && (speedKmh > 235 || state.nitroActive || (onKerb && speedKmh > 155)))
+      ? (state.nitroActive ? 0.85 : onKerb ? 0.72 : 0.42)
+      : 0;
+    if (sparkChance > 0 && Math.random() < sparkChance) {
+      const sinH = Math.sin(state.heading);
+      const cosH = Math.cos(state.heading);
+      // Spawn behind rear floor diffuser
+      const sx = state.x - sinH * 1.8 + (Math.random() - 0.5) * 0.65;
+      const sz = state.z + cosH * 1.8 + (Math.random() - 0.5) * 0.65;
+      const d = this.debrisPool[this.debrisIdx];
+      this.debrisIdx = (this.debrisIdx + 1) % this.debrisPool.length;
+      if (d) {
+        d.mesh.geometry = SHARED.sparkGeo;
+        d.mesh.material = SHARED.sparkMat;
+        d.mesh.position.set(sx, cy + 0.14, sz);
+        d.mesh.rotation.set(0, -state.heading, 0);
+        d.mesh.visible = true;
+        const backSpd = (state.speed || 40) * 0.28 + Math.random() * 8;
+        d.vx = -sinH * backSpd + (Math.random() - 0.5) * 5;
+        d.vz = cosH * backSpd + (Math.random() - 0.5) * 5;
+        d.vy = 1.6 + Math.random() * 3.2;
+        d.rx = 6;
+        d.ry = 8;
+        d.floorY = cy;
+        d.life = 0;
+        d.maxLife = 0.22 + Math.random() * 0.18;
+      }
+    }
 
     const hardBrakeLockup = (state.braking && state.speed > 18) || (state.handbraking && state.speed > 9);
     const offRoadDust = !onRoad && state.speed > 10;
