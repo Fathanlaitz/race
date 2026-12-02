@@ -812,6 +812,8 @@ function handleCrashImpact(contactX, contactY, contactZ, normalX, normalZ, impac
 
 function resolveCarToCarCollisions() {
   for (const [, entry] of remoteCars.entries()) {
+    // Finished cars on their cooldown lap are ghosted so they NEVER block racing drivers at the finish line!
+    if (entry.cur.finished) continue;
     const rx = entry.cur.x;
     const ry = entry.cur.y || 0;
     const rz = entry.cur.z;
@@ -1241,10 +1243,14 @@ function updateLapProgress(progress, dt) {
         x: carPhysics.x,
         y: carPhysics.y,
         z: carPhysics.z,
+        vx: carPhysics.vx,
+        vz: carPhysics.vz,
         heading: carPhysics.heading,
-        speed: 0,
-        steer: 0,
-        braking: true,
+        angularVel: carPhysics.angularVel,
+        speed: carPhysics.speed,
+        steer: carPhysics.steerAngle,
+        braking: false,
+        nitroActive: false,
         lap: totalLaps,
         progress: 1,
         raceProgress: totalLaps + 1,
@@ -1294,8 +1300,9 @@ function updateRemoteCars(dt) {
     const buf = entry.buffer;
     if (!buf || buf.length === 0) continue;
 
-    // Outside racing (lobby/grid), glide smoothly directly to latest slot
-    if (phase !== 'racing' || buf.length === 1 && renderT <= buf[0].t) {
+    // Outside racing/finished (lobby/grid), glide smoothly directly to latest slot
+    const liveTrack = phase === 'racing' || phase === 'finished';
+    if (!liveTrack || (buf.length === 1 && renderT <= buf[0].t)) {
       const latest = buf[buf.length - 1];
       const f = Math.min(1, dt * 14);
       entry.cur.x += (latest.x - entry.cur.x) * f;
@@ -1309,6 +1316,7 @@ function updateRemoteCars(dt) {
       entry.cur.steer = latest.steer;
       entry.cur.braking = latest.braking;
       entry.cur.nitroActive = latest.nitroActive;
+      entry.cur.finished = latest.finished;
       entry.model.updateVisuals(entry.cur, dt);
       continue;
     }
@@ -1405,6 +1413,7 @@ function updateRemoteCars(dt) {
     entry.cur.steer = tSteer;
     entry.cur.braking = tBraking;
     entry.cur.nitroActive = tNitro;
+    entry.cur.finished = Boolean(buf[buf.length - 1]?.finished);
 
     entry.model.updateVisuals(entry.cur, dt);
   }
@@ -1567,6 +1576,54 @@ function onSimulationTick(dt) {
       soloLbTimer = 0;
       refreshLeaderboard(lobbyPlayers, trackInfo.progress);
     }
+  } else if (phase === 'finished') {
+    // Autonomous F1 Cooldown Lap after finishing so the car clears the finish line cleanly
+    // and keeps cruising smoothly in the background behind the podium!
+    const samples = track.samples;
+    const lookIdx = (lastSampleIndex + 10) % samples.length;
+    const aim = samples[lookIdx];
+    const desiredHeading = Math.atan2(aim.x - carPhysics.x, -(aim.z - carPhysics.z));
+    let hErr = desiredHeading - carPhysics.heading;
+    while (hErr > Math.PI) hErr -= Math.PI * 2;
+    while (hErr < -Math.PI) hErr += Math.PI * 2;
+
+    const cornerTarget = Math.min(44, (track.targetSpeeds?.[lookIdx] || 44) * 0.72);
+    const autoInput = {
+      forward: carPhysics.speed < cornerTarget,
+      backward: carPhysics.speed > cornerTarget + 12,
+      left: hErr < -0.045,
+      right: hErr > 0.045,
+      nitro: false,
+      handbrake: false
+    };
+
+    carPhysics.update(autoInput, lastOnRoad, dt);
+    trackInfo = track.getNearestTrackInfo(carPhysics.x, carPhysics.z, lastSampleIndex);
+    lastSampleIndex = trackInfo.sampleIndex;
+    lastOnRoad = trackInfo.onRoad;
+    track.resolveWallCollision(carPhysics, trackInfo);
+
+    mp.sendState({
+      x: carPhysics.x,
+      y: carPhysics.y,
+      z: carPhysics.z,
+      vx: carPhysics.vx,
+      vz: carPhysics.vz,
+      heading: carPhysics.heading,
+      angularVel: carPhysics.angularVel,
+      speed: carPhysics.speed,
+      steer: carPhysics.steerAngle,
+      braking: carPhysics.braking,
+      nitroActive: false,
+      lap: totalLaps,
+      progress: 1,
+      raceProgress: totalLaps + 1,
+      finished: true,
+      finishTime: myFinishTime,
+      teamId: selectedTeamId
+    });
+
+    cameraRig.updateMenuOrbit(carPhysics, dt, 0, false, 0);
   } else {
     // Strictly front-facing 3D car preview (never backwards on any circuit!)
     if (previewSpinPulse > 0.005) {

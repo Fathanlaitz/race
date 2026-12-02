@@ -187,6 +187,7 @@ export class MultiplayerClient {
     this.lastSend = 0;
     this.sendSeq = 0;
     this.lastSnapSeq = -1;
+    this._sentFinishForRace = false;
     this.guestRosterByNum = new Map();
 
     this.room = null;
@@ -788,6 +789,7 @@ export class MultiplayerClient {
           this.hostId = data.hostId;
           this.lastSnapSeq = -1;
           this.sendSeq = 0;
+          this._sentFinishForRace = false;
           this._syncGuestRoster(data.players);
           if (!this.hostPosConn || !this.hostPosConn.open) {
             this._openGuestUnreliablePosChannel(peer, roomCode, this.playerId);
@@ -982,8 +984,9 @@ export class MultiplayerClient {
       return;
     }
 
-    // Reliable finish event on control channel so exact finishTime is NEVER lost
-    if (state.finished && this.hostCtrlConn?.open) {
+    // Send reliable finish event ONCE on control channel so exact finishTime is NEVER lost
+    if (state.finished && !this._sentFinishForRace && this.hostCtrlConn?.open) {
+      this._sentFinishForRace = true;
       try {
         this.hostCtrlConn.send({ type: 'finish', finishTime: state.finishTime, lap: state.lap });
       } catch { /* ignore */ }
@@ -991,7 +994,7 @@ export class MultiplayerClient {
 
     // 30 Hz (33ms) ultra-light 48-byte binary state over unreliable UDP-like channel!
     const now = performance.now();
-    if (now - this.lastSend < 32 && !state.finished) return;
+    if (now - this.lastSend < 32) return;
     const conn = (this.hostPosConn && this.hostPosConn.open) ? this.hostPosConn : this.hostCtrlConn;
     if (!conn || !conn.open) return;
     if (!state.finished && (conn.dataChannel?.bufferedAmount || 0) > 16384) return;
