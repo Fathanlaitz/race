@@ -368,7 +368,13 @@ export class CircuitTrack {
         heading,
         halfRoad: ROAD_WIDTH * 0.5,
         wallLeft: DEFAULT_WALL_OFFSET,
-        wallRight: DEFAULT_WALL_OFFSET
+        wallRight: DEFAULT_WALL_OFFSET,
+        closeLeft: false,
+        closeRight: false,
+        essesLeft: false,
+        essesRight: false,
+        grassLeft: false,
+        grassRight: false
       });
     }
   }
@@ -406,10 +412,44 @@ export class CircuitTrack {
       // Right turn (smoothCurv > 0) => left (-1) is outside; Left turn (smoothCurv < 0) => right (+1) is outside.
       const k = smoothCurv[i];
       const absK = Math.abs(k);
-      if (absK > 0.12 && a.y < 0.5) {
+
+      // Detect winding S-curves / Esses (curvature flips sign within ±16 samples, like COTA Esses / Suzuka / Silverstone!)
+      let hasOppositeCurve = false;
+      if (absK > 0.065) {
+        for (let off = -16; off <= 16; off += 4) {
+          const ok = smoothCurv[(i + off + SAMPLES) % SAMPLES];
+          if ((k > 0 && ok < -0.065) || (k < 0 && ok > 0.065)) {
+            hasOppositeCurve = true;
+            break;
+          }
+        }
+      }
+      if (hasOppositeCurve) {
+        a.essesLeft = true;
+        a.essesRight = true;
+      }
+
+      // Selective natural grass verge on SOME straight sections only (Photo 2 style, skipping start/pit straight)
+      const isMainStraight = i < 24 || i > SAMPLES - 24;
+      if (absK <= 0.11 && !hasOppositeCurve && !isMainStraight && a.y < 0.5) {
+        if (Math.sin(i * 0.048 + 0.6) > 0.32) {
+          a.grassLeft = true;
+          minLeft += 5.5;
+        }
+        if (Math.sin(i * 0.048 + 3.4) > 0.32) {
+          a.grassRight = true;
+          minRight += 5.5;
+        }
+      }
+
+      if (absK > 0.12 && !hasOppositeCurve && a.y < 0.5) {
         const extraGravel = Math.min(20, (absK - 0.12) * 58);
         if (k > 0) minLeft += extraGravel;
         else minRight += extraGravel;
+      } else if (hasOppositeCurve && a.y < 0.5) {
+        // Slightly open apron through winding Esses so concentric painted bands shine!
+        minLeft += 3.5;
+        minRight += 3.5;
       }
 
       // 2) Anti-bowtie curvature clamp on inside of tight hairpins
@@ -457,8 +497,10 @@ export class CircuitTrack {
         const safeHalf = Math.max(5.5, dist * 0.44);
         if (sideDot > 0) {
           if (safeHalf < minRight) minRight = safeHalf;
+          if (dist < 46) a.closeRight = true;
         } else {
           if (safeHalf < minLeft) minLeft = safeHalf;
+          if (dist < 46) a.closeLeft = true;
         }
       }
 
@@ -509,6 +551,10 @@ export class CircuitTrack {
     const colWhite = new THREE.Color(0xf5f7fa);
     const colAstro = new THREE.Color(0x16a34a);
     const colDarkBand = new THREE.Color(0x363b44);
+    const colGrassVerge = new THREE.Color(0x568b32);
+    const colServiceSand = new THREE.Color(0xc5b8a0);
+    const colEssesRed = new THREE.Color(0xdc2626);
+    const colEssesBlue = new THREE.Color(0x1d4ed8);
 
     const pushColoredQuad = (arrPos, arrCol, p0, p1, p2, p3, c, flip) => {
       const verts = flip ? [p1, p0, p3, p3, p0, p2] : [p0, p1, p2, p2, p1, p3];
@@ -546,9 +592,37 @@ export class CircuitTrack {
         // Right turn (k > 0) => right (+1) is inside apex, left (-1) is outside runoff
         const isInsideApex = isCorner && ((k > 0 && side > 0) || (k < 0 && side < 0));
         const isOutsideCorner = isCorner && !isInsideApex;
+        const isCloseEsses = side > 0 ? (a.essesRight || a.closeRight) : (a.essesLeft || a.closeLeft);
+        const isGrassStraight = !isCorner && !isCloseEsses && (side > 0 ? a.grassRight : a.grassLeft);
         const flip = side < 0;
 
-        if (isInsideApex) {
+        if (isCloseEsses && aSpan > 1.4) {
+          // Photo 1 Style (COTA Esses): Vivid concentric Red / Blue / White painted FIA ribbons
+          // seamlessly filling the winding close-curve apron!
+          const essesBands = [
+            { f0: 0.0, f1: 0.16, col: colEssesRed },
+            { f0: 0.16, f1: 0.24, col: colWhite },
+            { f0: 0.24, f1: 0.56, col: colEssesBlue },
+            { f0: 0.56, f1: 0.68, col: colWhite },
+            { f0: 0.68, f1: 0.88, col: colEssesRed },
+            { f0: 0.88, f1: 1.0, col: colWhite }
+          ];
+          for (const band of essesBands) {
+            const a0 = (aStart + aSpan * band.f0) * side;
+            const a1 = (aStart + aSpan * band.f1) * side;
+            const b0 = (bStart + bSpan * band.f0) * side;
+            const b1 = (bStart + bSpan * band.f1) * side;
+            pushColoredQuad(
+              runoffPos, runoffColors,
+              [a.x + a.rx * a0, ay + 0.01, a.z + a.rz * a0],
+              [a.x + a.rx * a1, ay + 0.01, a.z + a.rz * a1],
+              [b.x + b.rx * b0, by + 0.01, b.z + b.rz * b0],
+              [b.x + b.rx * b1, by + 0.01, b.z + b.rz * b1],
+              band.col,
+              flip
+            );
+          }
+        } else if (isInsideApex) {
           // Iconic Emerald Green FIA Astroturf hugging the inside kerb + dark tarmac behind
           const split = 0.45;
           const aMid = aStart + aSpan * split;
@@ -637,8 +711,31 @@ export class CircuitTrack {
             colStripeA,
             flip
           );
+        } else if (isGrassStraight) {
+          // Photo 2 Style: Natural sunlit green grass lawn beside select straight sections
+          // with a crisp narrow light gravel/concrete service strip right along the outer fence!
+          const aMid = aStart + aSpan * 0.82;
+          const bMid = bStart + bSpan * 0.82;
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aStart * side, ay + 0.005, a.z + a.rz * aStart * side],
+            [a.x + a.rx * aMid * side, ay + 0.005, a.z + a.rz * aMid * side],
+            [b.x + b.rx * bStart * side, by + 0.005, b.z + b.rz * bStart * side],
+            [b.x + b.rx * bMid * side, by + 0.005, b.z + b.rz * bMid * side],
+            colGrassVerge,
+            flip
+          );
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aMid * side, ay + 0.006, a.z + a.rz * aMid * side],
+            [a.x + a.rx * aMax * side, ay + 0.006, a.z + a.rz * aMax * side],
+            [b.x + b.rx * bMid * side, by + 0.006, b.z + b.rz * bMid * side],
+            [b.x + b.rx * bMax * side, by + 0.006, b.z + b.rz * bMax * side],
+            colServiceSand,
+            flip
+          );
         } else {
-          // Clean straight runoff tarmac with subtle green verge near outer barrier
+          // Clean straight runoff tarmac with subtle dark outer shoulder
           const aMid = aStart + aSpan * 0.72;
           const bMid = bStart + bSpan * 0.72;
           pushColoredQuad(
@@ -1015,6 +1112,13 @@ export class CircuitTrack {
       const u1 = (i + 1) * 0.14;
 
       [-1, 1].forEach((side) => {
+        // Photo 1 Style: Omit interior barrier wall between super-close adjacent winding curves
+        // so players see straight across the sweeping red/blue/white painted Esses!
+        const isInteriorCloseGap = side > 0
+          ? (a.closeRight && a.wallRight < 15.5)
+          : (a.closeLeft && a.wallLeft < 15.5);
+        if (isInteriorCloseGap) return;
+
         const aOff = (side > 0 ? a.wallRight : a.wallLeft) * side;
         const bOff = (side > 0 ? b.wallRight : b.wallLeft) * side;
         const aOut = aOff + wallThickness * side;
@@ -1378,12 +1482,16 @@ export class CircuitTrack {
 
     const dummy = new THREE.Object3D();
 
-    // Smooth F1 safety catch-fence poles along barrier tops (1 InstancedMesh draw call)
+    // Smooth F1 safety catch-fence poles along outer barrier tops (omitted on open interior Esses gaps!)
     const fencePosts = [];
     for (let i = 0; i < SAMPLES; i += 5) {
       const s = this.samples[i];
-      fencePosts.push({ x: s.x - s.rx * (s.wallLeft + 0.3), y: s.y, z: s.z - s.rz * (s.wallLeft + 0.3) });
-      fencePosts.push({ x: s.x + s.rx * (s.wallRight + 0.3), y: s.y, z: s.z + s.rz * (s.wallRight + 0.3) });
+      if (!(s.closeLeft && s.wallLeft < 15.5)) {
+        fencePosts.push({ x: s.x - s.rx * (s.wallLeft + 0.3), y: s.y, z: s.z - s.rz * (s.wallLeft + 0.3) });
+      }
+      if (!(s.closeRight && s.wallRight < 15.5)) {
+        fencePosts.push({ x: s.x + s.rx * (s.wallRight + 0.3), y: s.y, z: s.z + s.rz * (s.wallRight + 0.3) });
+      }
     }
     const postInst = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.06, 0.06, 2.1, 6),
