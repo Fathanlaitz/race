@@ -146,22 +146,22 @@ export class CameraRig {
     const speedNorm = THREE.MathUtils.clamp(speedKmh / 320, 0, 1.25);
     const speedSq = speedNorm * speedNorm;
     const highStretch = THREE.MathUtils.clamp((speedKmh - 130) / 190, 0, 1.35);
-    const nitroPull = carState.nitroActive ? 0.62 : 0;
+    const nitroPull = carState.nitroActive ? 0.28 : 0;
 
     if (this.mode === 0) {
-      // Closer, commanding F1 Chase Cam (TPP) with adrenaline high-speed pull-back & aero squat
-      const dist = 5.35 + speedSq * 1.45 + highStretch * 0.45 + this.gLongitudinal * 0.72 + nitroPull;
-      const latShift = this.gLateral * (0.42 + speedNorm * 0.28);
-      const aeroSquat = speedSq * 0.26 + (carState.nitroActive ? 0.1 : 0);
+      // Closer, slightly elevated F1 Chase Cam (TPP) — clear view of track ahead & stays close at top speed!
+      const dist = 5.2 + speedSq * 0.65 + highStretch * 0.18 + this.gLongitudinal * 0.35 + nitroPull;
+      const latShift = this.gLateral * (0.38 + speedNorm * 0.24);
+      const aeroSquat = speedSq * 0.14 + (carState.nitroActive ? 0.06 : 0);
       desiredPos.set(
         carState.x - fx * dist + rx * latShift,
-        cy + 2.32 - aeroSquat - this.gLongitudinal * 0.08,
+        cy + 2.74 - aeroSquat - this.gLongitudinal * 0.04,
         carState.z - fz * dist + rz * latShift
       );
       desiredLook.set(
-        carState.x + fx * (15 + speedNorm * 6.5) + rx * (this.gLateral * 1.05),
-        cy + 1.02 - aeroSquat * 0.22,
-        carState.z + fz * (15 + speedNorm * 6.5) + rz * (this.gLateral * 1.05)
+        carState.x + fx * (16 + speedNorm * 5.5) + rx * (this.gLateral * 0.95),
+        cy + 1.16 - aeroSquat * 0.15,
+        carState.z + fz * (16 + speedNorm * 5.5) + rz * (this.gLateral * 0.95)
       );
     } else if (this.mode === 1) {
       // Authentic F1 Broadcast T-Cam above airbox (subtle adrenaline pull-back at high speed)
@@ -209,9 +209,9 @@ export class CameraRig {
     this.smoothRoll = THREE.MathUtils.lerp(this.smoothRoll, targetRoll, clampedDt * 8.5);
     this.camera.rotateZ(this.smoothRoll);
 
-    // Adrenaline wide-angle speed FOV stretch (56 deg -> 88 deg at 320 km/h -> up to 96 deg with Nitro!)
-    const nitroBoostFov = carState.nitroActive ? 9.5 : 0;
-    const targetFov = Math.min(96, 56 + speedSq * 27.5 + highStretch * 4.5 + this.gLongitudinal * 2.2 + nitroBoostFov);
+    // Adrenaline wide-angle speed FOV stretch kept tight so car never shrinks far away at top speed!
+    const nitroBoostFov = carState.nitroActive ? 6.5 : 0;
+    const targetFov = Math.min(86, 56 + speedSq * 19.5 + highStretch * 3.0 + this.gLongitudinal * 1.5 + nitroBoostFov);
     this._setFovSmooth(targetFov, Math.min(1, clampedDt * 6.0));
   }
 }
