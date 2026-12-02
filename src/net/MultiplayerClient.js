@@ -622,6 +622,9 @@ export class MultiplayerClient {
       gridOrder.push({ id, slot: slot++ });
     }
 
+    // Synchronized tense F1 lights-out hold duration (2.4s..5.0s) so all players react to the exact same green light!
+    const lightsHoldSec = Number((2.4 + Math.random() * 2.6).toFixed(2));
+
     const payload = {
       type: 'race_start',
       winnerCircuitId: winnerId,
@@ -629,6 +632,7 @@ export class MultiplayerClient {
       tieReason,
       tieCandidates,
       gridOrder,
+      lightsHoldSec,
       ...this._serializeHostRoom()
     };
     this._broadcastControl(payload);

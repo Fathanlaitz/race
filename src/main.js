@@ -304,7 +304,7 @@ function handleVoteWinnerAndStart(
   winnerCircuitId,
   gridSlot = 0,
   playersFromHost = null,
-  { isTie = false, tieReason = 'VOTE TIED • RANDOM PICK', tieCandidates = [] } = {}
+  { isTie = false, tieReason = 'VOTE TIED • RANDOM PICK', tieCandidates = [], lightsHoldSec = null } = {}
 ) {
   clearVoteRevealTimer();
   soloVoteActive = false;
@@ -327,7 +327,7 @@ function handleVoteWinnerAndStart(
       if (playersFromHost) {
         syncSnapshot(playersFromHost);
       }
-      beginRaceCountdown(gridSlot);
+      beginRaceCountdown(gridSlot, lightsHoldSec);
     }, 1450);
   };
 
@@ -389,7 +389,10 @@ function handleVoteWinnerAndStart(
   lockAndLaunch('CIRCUIT LOCKED', 'PREPARING STARTING GRID...');
 }
 
-function beginRaceCountdown(gridSlot = 0) {
+let countdownTotalSec = 7.5;
+const START_LIGHT_STEP_SEC = 1.05; // Slower authentic F1 red-light sequence (~1.05s per light)
+
+function beginRaceCountdown(gridSlot = 0, lightsHoldSec = null) {
   hud.showLoadingTransition(() => {
     setAerialViewMode(false);
     track.loadCircuit(selectedCircuitId);
@@ -429,11 +432,16 @@ function beginRaceCountdown(gridSlot = 0) {
       teamId: selectedTeamId
     });
 
+    // Long, unpredictable F1 hold (2.4s..5.0s) after all 5 red lights turn on to test driver reflexes!
+    const holdSec = lightsHoldSec != null
+      ? Math.max(1.8, Math.min(6.0, Number(lightsHoldSec)))
+      : (2.4 + Math.random() * 2.6);
+    countdownTotalSec = START_LIGHT_STEP_SEC * 4 + holdSec;
+    countdownTimer = countdownTotalSec;
     phase = 'countdown';
-    countdownTimer = 3.2;
     goHideTimer = 0;
     hud.showGame();
-    hud.setCountdown(1, 'LIGHTS ON...');
+    hud.setCountdown(1, 'GET READY...');
     refreshLeaderboard(lobbyPlayers, gridInfo.progress);
   }, 2000);
 }
@@ -565,7 +573,8 @@ const mp = new MultiplayerClient({
     handleVoteWinnerAndStart(winnerId, slot, lobbyPlayers, {
       isTie: Boolean(data.isTie),
       tieReason: data.tieReason || 'VOTE TIED • RANDOM PICK',
-      tieCandidates: data.tieCandidates || []
+      tieCandidates: data.tieCandidates || [],
+      lightsHoldSec: data.lightsHoldSec ?? null
     });
   },
   onReturnLobby: (data) => {
@@ -1488,14 +1497,15 @@ function onSimulationTick(dt) {
     lastOnRoad = trackInfo.onRoad;
 
     countdownTimer -= dt;
-    const elapsed = 3.2 - countdownTimer;
+    const elapsed = countdownTotalSec - countdownTimer;
     if (countdownTimer > 0) {
-      const lit = Math.min(5, Math.max(1, Math.ceil((elapsed / 2.6) * 5)));
+      const lit = Math.min(5, Math.max(1, Math.floor(elapsed / START_LIGHT_STEP_SEC) + 1));
       if (lit !== lastCountdownLit) {
         lastCountdownLit = lit;
-        sound.playTone(440, 0.14);
+        sound.playTone(440, 0.16);
       }
-      hud.setCountdown(lit, `LIGHTS OUT IN ${Math.ceil(countdownTimer)}`, false);
+      const statusMsg = lit < 5 ? 'GET READY...' : 'WAIT FOR GREEN...';
+      hud.setCountdown(lit, statusMsg, false);
     } else {
       phase = 'racing';
       goHideTimer = 0.85;

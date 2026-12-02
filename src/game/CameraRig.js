@@ -146,22 +146,22 @@ export class CameraRig {
     const speedNorm = THREE.MathUtils.clamp(speedKmh / 320, 0, 1.25);
     const speedSq = speedNorm * speedNorm;
     const highStretch = THREE.MathUtils.clamp((speedKmh - 130) / 190, 0, 1.35);
-    const nitroPull = carState.nitroActive ? 0.95 : 0;
+    const nitroPull = carState.nitroActive ? 0.62 : 0;
 
     if (this.mode === 0) {
-      // Dynamic F1 Chase Cam: adrenaline high-speed pull-back, aero squat & corner apex lean
-      const dist = 7.15 + speedSq * 2.35 + highStretch * 0.75 + this.gLongitudinal * 1.1 + nitroPull;
-      const latShift = this.gLateral * (0.55 + speedNorm * 0.35);
-      const aeroSquat = speedSq * 0.36 + (carState.nitroActive ? 0.14 : 0);
+      // Closer, commanding F1 Chase Cam (TPP) with adrenaline high-speed pull-back & aero squat
+      const dist = 5.35 + speedSq * 1.45 + highStretch * 0.45 + this.gLongitudinal * 0.72 + nitroPull;
+      const latShift = this.gLateral * (0.42 + speedNorm * 0.28);
+      const aeroSquat = speedSq * 0.26 + (carState.nitroActive ? 0.1 : 0);
       desiredPos.set(
         carState.x - fx * dist + rx * latShift,
-        cy + 2.92 - aeroSquat - this.gLongitudinal * 0.1,
+        cy + 2.32 - aeroSquat - this.gLongitudinal * 0.08,
         carState.z - fz * dist + rz * latShift
       );
       desiredLook.set(
-        carState.x + fx * (15 + speedNorm * 6.5) + rx * (this.gLateral * 1.15),
-        cy + 1.06 - aeroSquat * 0.25,
-        carState.z + fz * (15 + speedNorm * 6.5) + rz * (this.gLateral * 1.15)
+        carState.x + fx * (15 + speedNorm * 6.5) + rx * (this.gLateral * 1.05),
+        cy + 1.02 - aeroSquat * 0.22,
+        carState.z + fz * (15 + speedNorm * 6.5) + rz * (this.gLateral * 1.05)
       );
     } else if (this.mode === 1) {
       // Authentic F1 Broadcast T-Cam above airbox (subtle adrenaline pull-back at high speed)
