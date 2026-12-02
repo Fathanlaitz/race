@@ -244,6 +244,83 @@ export class CircuitTrack {
       return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
     };
 
+    // 7) Tall FIA Wire-Mesh Debris Catch-Fence Texture (128x128 transparent chain-link + tension cables!)
+    const fenceCanvas = document.createElement('canvas');
+    fenceCanvas.width = 128;
+    fenceCanvas.height = 128;
+    const fctx = fenceCanvas.getContext('2d');
+    fctx.clearRect(0, 0, 128, 128);
+    // Fine metallic wire mesh grid
+    fctx.strokeStyle = 'rgba(203, 213, 225, 0.34)';
+    fctx.lineWidth = 1;
+    for (let x = 0; x < 128; x += 8) {
+      fctx.beginPath();
+      fctx.moveTo(x, 0);
+      fctx.lineTo(x, 128);
+      fctx.stroke();
+    }
+    for (let y = 0; y < 128; y += 8) {
+      fctx.beginPath();
+      fctx.moveTo(0, y);
+      fctx.lineTo(128, y);
+      fctx.stroke();
+    }
+    // Thick FIA horizontal steel tension cables
+    fctx.fillStyle = 'rgba(30, 36, 46, 0.72)';
+    [8, 36, 64, 92, 120].forEach((cy) => fctx.fillRect(0, cy, 128, 3));
+    const fenceTex = new THREE.CanvasTexture(fenceCanvas);
+    fenceTex.wrapS = THREE.RepeatWrapping;
+    fenceTex.wrapT = THREE.ClampToEdgeWrapping;
+
+    // 8) Modern F1 Hospitality Suite / Paddock Club Glass Facade Texture (256x128)
+    const suiteCanvas = document.createElement('canvas');
+    suiteCanvas.width = 256;
+    suiteCanvas.height = 128;
+    const suctx = suiteCanvas.getContext('2d');
+    suctx.fillStyle = '#e2e8f0';
+    suctx.fillRect(0, 0, 256, 128);
+    // 3 stories of dark tinted panoramic glass windows + white architectural balconies
+    for (let fl = 0; fl < 3; fl++) {
+      const fy = 10 + fl * 38;
+      suctx.fillStyle = '#1e293b';
+      suctx.fillRect(8, fy, 240, 26);
+      suctx.fillStyle = '#334155';
+      for (let w = 0; w < 8; w++) {
+        suctx.fillRect(14 + w * 30, fy + 3, 22, 20);
+      }
+    }
+    suctx.fillStyle = '#dc2626';
+    suctx.fillRect(0, 0, 256, 6);
+    const suiteTex = new THREE.CanvasTexture(suiteCanvas);
+    suiteTex.wrapS = THREE.RepeatWrapping;
+    suiteTex.wrapT = THREE.ClampToEdgeWrapping;
+
+    // 9) Big Trackside LED Jumbotron Screen Texture (256x128)
+    const jumboCanvas = document.createElement('canvas');
+    jumboCanvas.width = 256;
+    jumboCanvas.height = 128;
+    const jctx = jumboCanvas.getContext('2d');
+    jctx.fillStyle = '#0f172a';
+    jctx.fillRect(0, 0, 256, 128);
+    jctx.fillStyle = '#dc2626';
+    jctx.fillRect(0, 0, 256, 22);
+    jctx.font = '900 14px system-ui, sans-serif';
+    jctx.fillStyle = '#ffffff';
+    jctx.fillText('RACE!  •  LIVE GRAND PRIX', 14, 16);
+    const rowCols = ['#dc2626', '#0600ef', '#00d2be', '#ff8700'];
+    rowCols.forEach((col, idx) => {
+      const ry = 32 + idx * 22;
+      jctx.fillStyle = '#1e293b';
+      jctx.fillRect(12, ry, 232, 16);
+      jctx.fillStyle = col;
+      jctx.fillRect(12, ry, 8, 16);
+      jctx.fillStyle = '#f8fafc';
+      jctx.fillRect(28, ry + 5, 90 - idx * 8, 6);
+      jctx.fillStyle = '#22c55e';
+      jctx.fillRect(186, ry + 5, 48, 6);
+    });
+    const jumboTex = new THREE.CanvasTexture(jumboCanvas);
+
     const checkCanvas = document.createElement('canvas');
     checkCanvas.width = 256;
     checkCanvas.height = 64;
@@ -284,7 +361,20 @@ export class CircuitTrack {
       paddockWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
       paddockTruckRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
       paddockTruckBlue: new THREE.MeshLambertMaterial({ color: 0x1e3a8a }),
-      paddockAsphalt: new THREE.MeshLambertMaterial({ color: 0x3b4049 })
+      paddockAsphalt: new THREE.MeshLambertMaterial({ color: 0x3b4049 }),
+      catchFenceMesh: new THREE.MeshBasicMaterial({
+        map: fenceTex,
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      }),
+      fenceSteel: new THREE.MeshLambertMaterial({ color: 0x475569 }),
+      suiteFacade: new THREE.MeshLambertMaterial({ map: suiteTex }),
+      suiteRoof: new THREE.MeshLambertMaterial({ color: 0x262c36 }),
+      tentWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+      tentRed: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+      towerRed: new THREE.MeshLambertMaterial({ color: 0xc81e1e }),
+      jumbotronScreen: new THREE.MeshBasicMaterial({ map: jumboTex })
     };
   }
 
@@ -323,6 +413,7 @@ export class CircuitTrack {
     this._buildOverheadSponsorBridges();
     this._buildBrakingMarkerBoards();
     this._buildF1GrandstandsAndPitBuilding();
+    this._buildF1CampusBuildings();
     this._buildInstancedTrees();
 
     return this.circuit;
@@ -413,25 +504,9 @@ export class CircuitTrack {
       const k = smoothCurv[i];
       const absK = Math.abs(k);
 
-      // Detect winding S-curves / Esses (curvature flips sign within ±16 samples, like COTA Esses / Suzuka / Silverstone!)
-      let hasOppositeCurve = false;
-      if (absK > 0.065) {
-        for (let off = -16; off <= 16; off += 4) {
-          const ok = smoothCurv[(i + off + SAMPLES) % SAMPLES];
-          if ((k > 0 && ok < -0.065) || (k < 0 && ok > 0.065)) {
-            hasOppositeCurve = true;
-            break;
-          }
-        }
-      }
-      if (hasOppositeCurve) {
-        a.essesLeft = true;
-        a.essesRight = true;
-      }
-
       // Selective natural grass verge on SOME straight sections only (Photo 2 style, skipping start/pit straight)
       const isMainStraight = i < 24 || i > SAMPLES - 24;
-      if (absK <= 0.11 && !hasOppositeCurve && !isMainStraight && a.y < 0.5) {
+      if (absK <= 0.11 && !isMainStraight && a.y < 0.5) {
         if (Math.sin(i * 0.048 + 0.6) > 0.32) {
           a.grassLeft = true;
           minLeft += 5.5;
@@ -442,14 +517,10 @@ export class CircuitTrack {
         }
       }
 
-      if (absK > 0.12 && !hasOppositeCurve && a.y < 0.5) {
+      if (absK > 0.12 && a.y < 0.5) {
         const extraGravel = Math.min(20, (absK - 0.12) * 58);
         if (k > 0) minLeft += extraGravel;
         else minRight += extraGravel;
-      } else if (hasOppositeCurve && a.y < 0.5) {
-        // Slightly open apron through winding Esses so concentric painted bands shine!
-        minLeft += 3.5;
-        minRight += 3.5;
       }
 
       // 2) Anti-bowtie curvature clamp on inside of tight hairpins
@@ -592,37 +663,10 @@ export class CircuitTrack {
         // Right turn (k > 0) => right (+1) is inside apex, left (-1) is outside runoff
         const isInsideApex = isCorner && ((k > 0 && side > 0) || (k < 0 && side < 0));
         const isOutsideCorner = isCorner && !isInsideApex;
-        const isCloseEsses = side > 0 ? (a.essesRight || a.closeRight) : (a.essesLeft || a.closeLeft);
-        const isGrassStraight = !isCorner && !isCloseEsses && (side > 0 ? a.grassRight : a.grassLeft);
+        const isGrassStraight = !isCorner && (side > 0 ? a.grassRight : a.grassLeft);
         const flip = side < 0;
 
-        if (isCloseEsses && aSpan > 1.4) {
-          // Photo 1 Style (COTA Esses): Vivid concentric Red / Blue / White painted FIA ribbons
-          // seamlessly filling the winding close-curve apron!
-          const essesBands = [
-            { f0: 0.0, f1: 0.16, col: colEssesRed },
-            { f0: 0.16, f1: 0.24, col: colWhite },
-            { f0: 0.24, f1: 0.56, col: colEssesBlue },
-            { f0: 0.56, f1: 0.68, col: colWhite },
-            { f0: 0.68, f1: 0.88, col: colEssesRed },
-            { f0: 0.88, f1: 1.0, col: colWhite }
-          ];
-          for (const band of essesBands) {
-            const a0 = (aStart + aSpan * band.f0) * side;
-            const a1 = (aStart + aSpan * band.f1) * side;
-            const b0 = (bStart + bSpan * band.f0) * side;
-            const b1 = (bStart + bSpan * band.f1) * side;
-            pushColoredQuad(
-              runoffPos, runoffColors,
-              [a.x + a.rx * a0, ay + 0.01, a.z + a.rz * a0],
-              [a.x + a.rx * a1, ay + 0.01, a.z + a.rz * a1],
-              [b.x + b.rx * b0, by + 0.01, b.z + b.rz * b0],
-              [b.x + b.rx * b1, by + 0.01, b.z + b.rz * b1],
-              band.col,
-              flip
-            );
-          }
-        } else if (isInsideApex) {
+        if (isInsideApex) {
           // Iconic Emerald Green FIA Astroturf hugging the inside kerb + dark tarmac behind
           const split = 0.45;
           const aMid = aStart + aSpan * split;
@@ -1089,14 +1133,17 @@ export class CircuitTrack {
     const spPos = [];
     const spUvs = [];
     const concPos = [];
+    const fencePos = [];
+    const fenceUvs = [];
     const wallThickness = 0.78;
+    const fenceHeight = 3.6; // Tall 3.6m FIA debris catch-fencing above the 1.75m barrier (5.35m total!)
 
-    const pushUvQuad = (p0, p1, p2, p3, u0, u1) => {
+    const pushUvQuad = (arrP, arrU, p0, p1, p2, p3, u0, u1) => {
       const verts = [p0, p1, p2, p2, p1, p3];
       const uvs = [[u0, 0], [u0, 1], [u1, 0], [u1, 0], [u0, 1], [u1, 1]];
       for (let k = 0; k < 6; k++) {
-        spPos.push(verts[k][0], verts[k][1], verts[k][2]);
-        spUvs.push(uvs[k][0], uvs[k][1]);
+        arrP.push(verts[k][0], verts[k][1], verts[k][2]);
+        arrU.push(uvs[k][0], uvs[k][1]);
       }
     };
 
@@ -1110,19 +1157,16 @@ export class CircuitTrack {
       const b = this.samples[(i + 1) % SAMPLES];
       const u0 = i * 0.14;
       const u1 = (i + 1) * 0.14;
+      const fu0 = i * 0.9;
+      const fu1 = (i + 1) * 0.9;
 
       [-1, 1].forEach((side) => {
-        // Photo 1 Style: Omit interior barrier wall between super-close adjacent winding curves
-        // so players see straight across the sweeping red/blue/white painted Esses!
-        const isInteriorCloseGap = side > 0
-          ? (a.closeRight && a.wallRight < 15.5)
-          : (a.closeLeft && a.wallLeft < 15.5);
-        if (isInteriorCloseGap) return;
-
         const aOff = (side > 0 ? a.wallRight : a.wallLeft) * side;
         const bOff = (side > 0 ? b.wallRight : b.wallLeft) * side;
         const aOut = aOff + wallThickness * side;
         const bOut = bOff + wallThickness * side;
+        const aFence = aOff + 0.36 * side;
+        const bFence = bOff + 0.36 * side;
 
         const aInBot = [a.x + a.rx * aOff, a.y + 0.03, a.z + a.rz * aOff];
         const aInTop = [a.x + a.rx * aOff, a.y + WALL_HEIGHT, a.z + a.rz * aOff];
@@ -1134,14 +1178,21 @@ export class CircuitTrack {
         const bOutBot = [b.x + b.rx * bOut, b.y + 0.03, b.z + b.rz * bOut];
         const bOutTop = [b.x + b.rx * bOut, b.y + WALL_HEIGHT, b.z + b.rz * bOut];
 
+        const aFBot = [a.x + a.rx * aFence, a.y + WALL_HEIGHT, a.z + a.rz * aFence];
+        const aFTop = [a.x + a.rx * aFence, a.y + WALL_HEIGHT + fenceHeight, a.z + a.rz * aFence];
+        const bFBot = [b.x + b.rx * bFence, b.y + WALL_HEIGHT, b.z + b.rz * bFence];
+        const bFTop = [b.x + b.rx * bFence, b.y + WALL_HEIGHT + fenceHeight, b.z + b.rz * bFence];
+
         if (side > 0) {
-          pushUvQuad(aInBot, aInTop, bInBot, bInTop, u0, u1);
+          pushUvQuad(spPos, spUvs, aInBot, aInTop, bInBot, bInTop, u0, u1);
           pushConcQuad(aInTop, aOutTop, bInTop, bOutTop);
           pushConcQuad(aOutTop, aOutBot, bOutTop, bOutBot);
+          pushUvQuad(fencePos, fenceUvs, aFBot, aFTop, bFBot, bFTop, fu0, fu1);
         } else {
-          pushUvQuad(bInBot, bInTop, aInBot, aInTop, u0, u1);
+          pushUvQuad(spPos, spUvs, bInBot, bInTop, aInBot, aInTop, u0, u1);
           pushConcQuad(aOutTop, aInTop, bOutTop, bInTop);
           pushConcQuad(aOutBot, aOutTop, bOutBot, bOutTop);
+          pushUvQuad(fencePos, fenceUvs, bFBot, bFTop, aFBot, aFTop, fu0, fu1);
         }
       });
     }
@@ -1156,6 +1207,12 @@ export class CircuitTrack {
     concGeo.setAttribute('position', new THREE.Float32BufferAttribute(concPos, 3));
     concGeo.computeVertexNormals();
     this.rootGroup.add(new THREE.Mesh(concGeo, this.mats.wallConcrete));
+
+    // Single-draw-call tall FIA translucent wire-mesh catch-fence ribbon!
+    const fGeo = new THREE.BufferGeometry();
+    fGeo.setAttribute('position', new THREE.Float32BufferAttribute(fencePos, 3));
+    fGeo.setAttribute('uv', new THREE.Float32BufferAttribute(fenceUvs, 2));
+    this.rootGroup.add(new THREE.Mesh(fGeo, this.mats.catchFenceMesh));
   }
 
   _buildStartFinishGantry() {
@@ -1462,6 +1519,167 @@ export class CircuitTrack {
     }
   }
 
+  _buildF1CampusBuildings() {
+    // Rich real-world F1 Grand Prix campus outside the track (inspired by COTA map!):
+    // - Iconic 42m F1 Observation Tower landmark
+    // - Modern 3-story Glass Hospitality Suites / Paddock Club / Media & Support Paddock buildings
+    // - Fan Plaza & Festival Hospitality Tents (white & red peaked roofs)
+    // - Big Trackside LED Jumbotron Screens facing key corners & grandstands
+    // All batched into lightweight InstancedMesh draw calls for effortless 120+ FPS!
+    const suiteSpots = [];
+    const tentSpots = [];
+    const jumboSpots = [];
+
+    for (let i = 10; i < SAMPLES - 10; i += 9) {
+      const s = this.samples[i];
+      if (s.y > 0.5) continue;
+      const hash = Math.abs(Math.sin(i * 19.317) * 43758.5453) % 1;
+
+      for (const side of [-1, 1]) {
+        const wallOff = side > 0 ? s.wallRight : s.wallLeft;
+        const dist = wallOff + 22 + hash * 26;
+        const bx = s.x + s.rx * dist * side;
+        const bz = s.z + s.rz * dist * side;
+        if (!this._isClearOfTrack(bx, bz, DEFAULT_WALL_OFFSET + 14)) continue;
+
+        const rotY = -s.heading + (side > 0 ? 0 : Math.PI);
+        if (i % 27 === 10 || (hash > 0.52 && suiteSpots.length < 34)) {
+          suiteSpots.push({
+            x: bx,
+            z: bz,
+            rotY,
+            w: 14 + (i % 3) * 5,
+            h: 8 + (i % 3) * 3.5,
+            d: 22 + (i % 4) * 6
+          });
+        } else if (hash > 0.16 && tentSpots.length < 48) {
+          tentSpots.push({ x: bx, z: bz, rotY, isRed: (i % 3 === 0), scale: 0.9 + hash * 0.55 });
+        }
+      }
+
+      // Place Big LED Jumbotrons near key corners facing the track
+      if (i % 36 === 18 && jumboSpots.length < 10) {
+        const side = hash > 0.5 ? 1 : -1;
+        const wallOff = side > 0 ? s.wallRight : s.wallLeft;
+        const jx = s.x + s.rx * (wallOff + 9.5) * side;
+        const jz = s.z + s.rz * (wallOff + 9.5) * side;
+        if (this._isClearOfTrack(jx, jz, DEFAULT_WALL_OFFSET + 6)) {
+          jumboSpots.push({ x: jx, z: jz, rotY: -s.heading + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) });
+        }
+      }
+    }
+
+    const dummy = new THREE.Object3D();
+
+    // 1) Iconic F1 Observation Tower (like COTA's 42m sweeping red/white tower near Paddock Plaza!)
+    for (let i = 16; i < SAMPLES - 16; i += 8) {
+      const s = this.samples[i];
+      const tx = s.x + s.rx * (s.wallRight + 32);
+      const tz = s.z + s.rz * (s.wallRight + 32);
+      if (this._isClearOfTrack(tx, tz, DEFAULT_WALL_OFFSET + 22)) {
+        const tower = new THREE.Group();
+        tower.position.set(tx, 0, tz);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 3.2, 38, 10), this.mats.paddockWhite);
+        shaft.position.y = 19;
+        const deck = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 5.2, 3.2, 12), this.mats.suiteRoof);
+        deck.position.y = 37;
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 1.1, 12), this.mats.towerRed);
+        ring.position.y = 38.8;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(1.1, 10, 8), this.mats.towerRed);
+        spire.position.y = 44;
+        tower.add(shaft, deck, ring, spire);
+        this.rootGroup.add(tower);
+        break;
+      }
+    }
+
+    // 2) Modern 3-Story F1 Hospitality Suites / Media Center / Support Paddock Buildings
+    if (suiteSpots.length > 0) {
+      const bodyInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.mats.suiteFacade, suiteSpots.length);
+      const roofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.06, 0.9, 1.04), this.mats.suiteRoof, suiteSpots.length);
+
+      suiteSpots.forEach((b, idx) => {
+        dummy.position.set(b.x, b.h * 0.5, b.z);
+        dummy.rotation.set(0, b.rotY, 0);
+        dummy.scale.set(b.w, b.h, b.d);
+        dummy.updateMatrix();
+        bodyInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(b.x, b.h + 0.45, b.z);
+        dummy.scale.set(b.w, 1, b.d);
+        dummy.updateMatrix();
+        roofInst.setMatrixAt(idx, dummy.matrix);
+      });
+      this.rootGroup.add(bodyInst, roofInst);
+    }
+
+    // 3) Fan Plaza & Hospitality Festival Tents (peaked white & red gazebos!)
+    if (tentSpots.length > 0) {
+      const baseInst = new THREE.InstancedMesh(new THREE.BoxGeometry(7.2, 3.0, 7.2), this.mats.tentWhite, tentSpots.length);
+      const whiteRoofs = tentSpots.filter((t) => !t.isRed);
+      const redRoofs = tentSpots.filter((t) => t.isRed);
+      const roofGeo = new THREE.ConeGeometry(5.6, 2.8, 4);
+      roofGeo.rotateY(Math.PI / 4);
+
+      tentSpots.forEach((t, idx) => {
+        dummy.position.set(t.x, 1.5 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.setScalar(t.scale);
+        dummy.updateMatrix();
+        baseInst.setMatrixAt(idx, dummy.matrix);
+      });
+      this.rootGroup.add(baseInst);
+
+      if (whiteRoofs.length > 0) {
+        const wInst = new THREE.InstancedMesh(roofGeo, this.mats.tentWhite, whiteRoofs.length);
+        whiteRoofs.forEach((t, idx) => {
+          dummy.position.set(t.x, 4.35 * t.scale, t.z);
+          dummy.rotation.set(0, t.rotY, 0);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          wInst.setMatrixAt(idx, dummy.matrix);
+        });
+        this.rootGroup.add(wInst);
+      }
+
+      if (redRoofs.length > 0) {
+        const rInst = new THREE.InstancedMesh(roofGeo, this.mats.tentRed, redRoofs.length);
+        redRoofs.forEach((t, idx) => {
+          dummy.position.set(t.x, 4.35 * t.scale, t.z);
+          dummy.rotation.set(0, t.rotY, 0);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          rInst.setMatrixAt(idx, dummy.matrix);
+        });
+        this.rootGroup.add(rInst);
+      }
+    }
+
+    // 4) Big Trackside LED Jumbotron Screens
+    if (jumboSpots.length > 0) {
+      const frameInst = new THREE.InstancedMesh(new THREE.BoxGeometry(10.6, 5.8, 0.8), this.mats.gantryFrame, jumboSpots.length);
+      const poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.45, 7.5, 6), this.mats.fenceSteel, jumboSpots.length);
+      const screenInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(9.8, 5.0), this.mats.jumbotronScreen, jumboSpots.length);
+
+      jumboSpots.forEach((j, idx) => {
+        dummy.position.set(j.x, 3.75, j.z);
+        dummy.rotation.set(0, j.rotY, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        poleInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(j.x, 8.6, j.z);
+        dummy.updateMatrix();
+        frameInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(j.x + Math.sin(j.rotY) * 0.44, 8.6, j.z + Math.cos(j.rotY) * 0.44);
+        dummy.updateMatrix();
+        screenInst.setMatrixAt(idx, dummy.matrix);
+      });
+      this.rootGroup.add(poleInst, frameInst, screenInst);
+    }
+  }
+
   _buildInstancedTrees() {
     // Lush, smooth rounded multi-canopy trees (NOT pointy low-poly cones!) + F1 catch-fence posts
     const treeTrunks = [];
@@ -1482,30 +1700,37 @@ export class CircuitTrack {
 
     const dummy = new THREE.Object3D();
 
-    // Smooth F1 safety catch-fence poles along outer barrier tops (omitted on open interior Esses gaps!)
+    // Tall FIA safety catch-fence steel posts (3.7m tall above barrier + angled inward top overhang arms!)
     const fencePosts = [];
-    for (let i = 0; i < SAMPLES; i += 5) {
+    for (let i = 0; i < SAMPLES; i += 3) {
       const s = this.samples[i];
-      if (!(s.closeLeft && s.wallLeft < 15.5)) {
-        fencePosts.push({ x: s.x - s.rx * (s.wallLeft + 0.3), y: s.y, z: s.z - s.rz * (s.wallLeft + 0.3) });
-      }
-      if (!(s.closeRight && s.wallRight < 15.5)) {
-        fencePosts.push({ x: s.x + s.rx * (s.wallRight + 0.3), y: s.y, z: s.z + s.rz * (s.wallRight + 0.3) });
-      }
+      fencePosts.push({ x: s.x - s.rx * (s.wallLeft + 0.36), y: s.y, z: s.z - s.rz * (s.wallLeft + 0.36), rotY: -s.heading, side: -1 });
+      fencePosts.push({ x: s.x + s.rx * (s.wallRight + 0.36), y: s.y, z: s.z + s.rz * (s.wallRight + 0.36), rotY: -s.heading, side: 1 });
     }
     const postInst = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.06, 0.06, 2.1, 6),
-      this.mats.fencePost,
+      new THREE.CylinderGeometry(0.08, 0.09, 3.7, 6),
+      this.mats.fenceSteel,
+      fencePosts.length
+    );
+    const armInst = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1.1, 0.1, 0.1),
+      this.mats.fenceSteel,
       fencePosts.length
     );
     fencePosts.forEach((p, idx) => {
-      dummy.position.set(p.x, p.y + WALL_HEIGHT + 1.0, p.z);
-      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(p.x, p.y + WALL_HEIGHT + 1.85, p.z);
+      dummy.rotation.set(0, p.rotY, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       postInst.setMatrixAt(idx, dummy.matrix);
+
+      // Angled inward debris-catch overhang arm at top of every FIA fence post
+      dummy.position.set(p.x, p.y + WALL_HEIGHT + 3.85, p.z);
+      dummy.rotation.set(0, p.rotY, p.side > 0 ? 0.45 : -0.45);
+      dummy.updateMatrix();
+      armInst.setMatrixAt(idx, dummy.matrix);
     });
-    this.rootGroup.add(postInst);
+    this.rootGroup.add(postInst, armInst);
 
     if (treeTrunks.length === 0) return;
 
