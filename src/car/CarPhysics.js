@@ -35,7 +35,9 @@ export class CarPhysics {
 
     const throttle = input.forward ? 1 : 0;
     const brakeInput = input.backward ? 1 : 0;
-    const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const steerInput = input.steerAxis != null
+      ? Math.max(-1, Math.min(1, input.steerAxis))
+      : (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const handbrakeInput = Boolean(input.handbrake);
     const wantNitro = Boolean(input.nitro) && !handbrakeInput && vForward >= -1;
 

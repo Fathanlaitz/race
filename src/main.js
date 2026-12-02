@@ -8,6 +8,7 @@ import { CarPhysics } from './car/CarPhysics.js';
 import { CameraRig } from './game/CameraRig.js';
 import { BackgroundLoop } from './game/BackgroundLoop.js';
 import { SpeedMotionBlur } from './fx/SpeedMotionBlur.js';
+import { SpeedWindOverlay } from './fx/SpeedWindOverlay.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { HUD } from './ui/HUD.js';
 import { MultiplayerClient } from './net/MultiplayerClient.js';
@@ -29,6 +30,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const motionBlur = new SpeedMotionBlur(renderer);
+const speedWind = new SpeedWindOverlay(document.getElementById('speed-wind-canvas'));
 
 // Graphics Preset: 'perf' (ultra light) | 'balanced' (120+ FPS crisp native MSAA default) | 'high' (max detail)
 let gfxMode = 'balanced';
@@ -1214,6 +1216,7 @@ function handleViewportResize() {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   motionBlur.setSize(window.innerWidth, window.innerHeight);
+  speedWind.resize(window.innerWidth, window.innerHeight);
   updateMobileOrientationPrompt();
 }
 
@@ -1581,30 +1584,52 @@ function onSimulationTick(dt) {
       refreshLeaderboard(lobbyPlayers, trackInfo.progress);
     }
   } else if (phase === 'finished') {
-    // Autonomous F1 Cooldown Lap after finishing so the car clears the finish line cleanly
-    // and keeps cruising smoothly in the background behind the podium!
-    const samples = track.samples;
-    const lookIdx = (lastSampleIndex + 10) % samples.length;
-    const aim = samples[lookIdx];
+    // Smooth Autonomous F1 Cooldown Lap strictly following the painted Racing Line!
+    // Uses speed-adaptive pure-pursuit + early corner speed preview + analog steering so
+    // the car glides cleanly around every corner & hairpin without ever hitting walls.
+    const rLine = track.racingLine && track.racingLine.length > 0 ? track.racingLine : track.samples;
+    const totalPts = rLine.length;
+    const curIdx = ((lastSampleIndex >= 0 ? lastSampleIndex : 0) % totalPts + totalPts) % totalPts;
+    const lookSamples = Math.max(4, Math.min(9, Math.round(carPhysics.speed * 0.13)));
+    const aimIdx = (curIdx + lookSamples) % totalPts;
+    const aim = rLine[aimIdx];
+
     const desiredHeading = Math.atan2(aim.x - carPhysics.x, -(aim.z - carPhysics.z));
     let hErr = desiredHeading - carPhysics.heading;
     while (hErr > Math.PI) hErr -= Math.PI * 2;
     while (hErr < -Math.PI) hErr += Math.PI * 2;
 
-    const cornerTarget = Math.min(44, (track.targetSpeeds?.[lookIdx] || 44) * 0.72);
+    // Look ahead 18 samples along targetSpeeds so the autopilot brakes early before hairpins
+    let minAheadSpeed = 52;
+    for (let k = 1; k <= 18; k++) {
+      const sp = track.targetSpeeds?.[(curIdx + k) % totalPts] ?? 48;
+      if (sp < minAheadSpeed) minAheadSpeed = sp;
+    }
+    const cornerTarget = Math.max(16, Math.min(50, minAheadSpeed * 0.8));
+
+    const steerAxis = Math.max(-1, Math.min(1, hErr * 2.35));
     const autoInput = {
       forward: carPhysics.speed < cornerTarget,
-      backward: carPhysics.speed > cornerTarget + 12,
-      left: hErr < -0.045,
-      right: hErr > 0.045,
+      backward: carPhysics.speed > cornerTarget + 6,
+      left: false,
+      right: false,
+      steerAxis,
       nitro: false,
       handbrake: false
     };
 
-    carPhysics.update(autoInput, lastOnRoad, dt);
+    carPhysics.update(autoInput, true, dt);
     trackInfo = track.getNearestTrackInfo(carPhysics.x, carPhysics.z, lastSampleIndex);
     lastSampleIndex = trackInfo.sampleIndex;
     lastOnRoad = trackInfo.onRoad;
+
+    // Subtle lateral lock-on toward the exact racing line so the car never wanders off-line
+    const linePt = rLine[lastSampleIndex % totalPts];
+    if (linePt) {
+      const pull = Math.min(1, dt * 2.8);
+      carPhysics.x += (linePt.x - carPhysics.x) * pull * 0.25;
+      carPhysics.z += (linePt.z - carPhysics.z) * pull * 0.25;
+    }
     track.resolveWallCollision(carPhysics, trackInfo);
 
     mp.sendState({
@@ -1656,12 +1681,15 @@ function onSimulationTick(dt) {
 }
 
 let lastHudDraw = 0;
+let lastWindFrameMs = performance.now();
 
 function onRenderFrame() {
+  const now = performance.now();
+  const frameDt = Math.min(0.05, Math.max(0.001, (now - lastWindFrameMs) * 0.001));
+  lastWindFrameMs = now;
   const speedKmh = carPhysics.speed * 3.6;
 
   if (phase === 'racing' || phase === 'countdown') {
-    const now = performance.now();
     if (now - lastHudDraw >= 50) {
       lastHudDraw = now;
       const myTeam = getTeamById(selectedTeamId);
@@ -1678,10 +1706,18 @@ function onRenderFrame() {
         lapTimeSec
       });
       hud.drawMinimap(carPhysics, myTeam.primary, remoteCars);
+
+      // Upcoming corner warning notification (hidden during countdown or wrong-way alert)
+      if (phase === 'racing' && wrongWayTimer < 0.35 && carPhysics.speed > 12) {
+        hud.setTurnAlert(track.getUpcomingTurn(lastSampleIndex, carPhysics.speed));
+      } else {
+        hud.setTurnAlert(null);
+      }
     }
   }
 
   motionBlur.render(scene, camera, speedKmh, phase === 'racing');
+  speedWind.updateAndRender(speedKmh, carPhysics.nitroActive, phase === 'racing', frameDt);
 }
 
 // Launch real-time foreground + background loop

@@ -21,6 +21,12 @@ export class HUD {
     this.hudGfxBtn = document.getElementById('btn-gfx');
     this.wrongWayBanner = document.getElementById('wrong-way-banner');
     this.wrongWayTimerEl = document.getElementById('wrong-way-timer');
+    this.turnAlertEl = document.getElementById('turn-alert');
+    this.turnAlertIconEl = document.getElementById('turn-alert-icon');
+    this.turnAlertLabelEl = document.getElementById('turn-alert-label');
+    this.turnAlertDistEl = document.getElementById('turn-alert-dist');
+    this.turnAlertBrakeEl = document.getElementById('turn-alert-brake');
+    this._lastTurnKey = '';
     this.nitroFillEl = document.getElementById('hud-nitro-fill');
     this.nitroPctEl = document.getElementById('hud-nitro-pct');
     this._lastNitroPct = -1;
@@ -522,6 +528,7 @@ export class HUD {
   showEntry() {
     this.stopFinishAnimation();
     this.setWrongWay(false);
+    this.setTurnAlert(null);
     if (this.deviceScreen) this.deviceScreen.classList.add('hidden');
     this.startScreen.classList.remove('hidden');
     this.lobbyScreen.classList.add('hidden');
@@ -534,6 +541,7 @@ export class HUD {
   showLobby() {
     this.stopFinishAnimation();
     this.setWrongWay(false);
+    this.setTurnAlert(null);
     if (this.deviceScreen) this.deviceScreen.classList.add('hidden');
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.remove('hidden');
@@ -546,6 +554,7 @@ export class HUD {
   showVoting() {
     this.stopFinishAnimation();
     this.setWrongWay(false);
+    this.setTurnAlert(null);
     if (this.deviceScreen) this.deviceScreen.classList.add('hidden');
     this.clearVoteRouletteStyles();
     this.startScreen.classList.add('hidden');
@@ -559,6 +568,7 @@ export class HUD {
 
   showGame() {
     this.stopFinishAnimation();
+    this.setTurnAlert(null);
     this.lastMyRank = null;
     this.startScreen.classList.add('hidden');
     this.lobbyScreen.classList.add('hidden');
@@ -571,6 +581,7 @@ export class HUD {
     const isWin = position === 1;
     const isPodium = position <= 3;
     this.setWrongWay(false);
+    this.setTurnAlert(null);
     this._lastFinishHtml = '';
     this._lastPodiumKey = '';
     this.finishScreen.classList.remove('hidden');
@@ -618,6 +629,43 @@ export class HUD {
         this.wrongWayTimerEl.textContent = `AUTO RESET IN ${sec}s — TURN AROUND!`;
       }
     }
+  }
+
+  setTurnAlert(turn) {
+    if (!this.turnAlertEl) return;
+    if (!turn) {
+      if (this._lastTurnKey !== '') {
+        this._lastTurnKey = '';
+        this.turnAlertEl.classList.add('hidden');
+      }
+      return;
+    }
+
+    const key = `${turn.dir}:${turn.severity}:${turn.distanceM}:${turn.brakeHint ? 1 : 0}`;
+    if (key === this._lastTurnKey) return;
+    this._lastTurnKey = key;
+
+    const isLeft = turn.dir === 'LEFT';
+    const isHairpin = turn.severity === 'HAIRPIN';
+    const isUrgent = isHairpin || turn.severity === 'SHARP' || turn.brakeHint;
+
+    const icon = isHairpin
+      ? (isLeft ? '↩' : '↪')
+      : (isLeft ? '↰' : '↱');
+    const prefix = isHairpin
+      ? 'HAIRPIN'
+      : turn.severity === 'SHARP'
+        ? 'SHARP'
+        : turn.severity === 'FAST'
+          ? 'FAST'
+          : 'TURN';
+
+    this.turnAlertEl.classList.remove('hidden');
+    this.turnAlertEl.classList.toggle('urgent', isUrgent);
+    if (this.turnAlertIconEl) this.turnAlertIconEl.textContent = icon;
+    if (this.turnAlertLabelEl) this.turnAlertLabelEl.textContent = `${prefix} ${turn.dir}`;
+    if (this.turnAlertDistEl) this.turnAlertDistEl.textContent = turn.distanceM > 0 ? `${turn.distanceM}m` : 'NOW';
+    if (this.turnAlertBrakeEl) this.turnAlertBrakeEl.classList.toggle('hidden', !turn.brakeHint);
   }
 
   setGfxLabel(mode) {

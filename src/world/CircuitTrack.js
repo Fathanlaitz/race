@@ -78,6 +78,16 @@ export class CircuitTrack {
     this.racingLineVisible = true;
     this.racingLineMesh = null;
     this.racingLineColorAttr = null;
+    this.racingLine = [];
+    this.cumDist = new Float32Array(SAMPLES);
+    this.totalLengthM = 1000;
+    this.turnMarkers = [];
+    this._upcomingTurnResult = {
+      dir: 'LEFT',
+      severity: 'CORNER',
+      distanceM: 0,
+      brakeHint: false
+    };
 
     this._createSharedMaterials();
     this.loadCircuit(initialCircuitId);
@@ -992,6 +1002,97 @@ export class CircuitTrack {
       }
     }
 
+    // 2b) Store exact Racing Line waypoints (for ultra-smooth post-finish autopilot)
+    //     + cumulative distances + pre-computed Corner Markers for zero-cost Turn-Ahead HUD alerts!
+    let accDist = 0;
+    this.racingLine = new Array(SAMPLES);
+    for (let i = 0; i < SAMPLES; i++) {
+      this.cumDist[i] = accDist;
+      accDist += segLens[i];
+      const s = this.samples[i];
+      this.racingLine[i] = {
+        x: s.x + s.rx * latOffset[i],
+        y: s.y,
+        z: s.z + s.rz * latOffset[i],
+        heading: s.heading,
+        targetSpeed: this.targetSpeeds[i],
+        latOffset: latOffset[i]
+      };
+    }
+    this.totalLengthM = Math.max(1, accDist);
+    for (let i = 0; i < SAMPLES; i++) {
+      const a = this.racingLine[i];
+      const b = this.racingLine[(i + 1) % SAMPLES];
+      a.heading = Math.atan2(b.x - a.x, -(b.z - a.z));
+    }
+
+    // Pre-compute upcoming corner markers around the circuit (runs once on circuit load)
+    this.turnMarkers = [];
+    const CURV_THRESH = 0.0085;
+    let inCorner = false;
+    let cDir = 0;
+    let cStart = 0;
+    let cAngle = 0;
+    let cPeak = 0;
+    let cApex = 0;
+    let cMinSpeed = 999;
+
+    const flushCorner = (endIdx) => {
+      const absAng = Math.abs(cAngle);
+      if (absAng >= 0.34 || cMinSpeed <= 58) {
+        let severity = 'FAST';
+        if (absAng >= 1.9 || cMinSpeed <= 27) severity = 'HAIRPIN';
+        else if (absAng >= 1.05 || cMinSpeed <= 40) severity = 'SHARP';
+        else if (absAng >= 0.52 || cMinSpeed <= 56) severity = 'CORNER';
+        this.turnMarkers.push({
+          startIdx: cStart,
+          apexIdx: cApex,
+          endIdx,
+          dir: cDir > 0 ? 'RIGHT' : 'LEFT',
+          severity,
+          minSpeed: cMinSpeed
+        });
+      }
+      inCorner = false;
+    };
+
+    for (let i = 0; i < SAMPLES; i++) {
+      const sc = signedCurv[i];
+      const ac = Math.abs(sc);
+      const dirNow = sc >= 0 ? 1 : -1;
+
+      if (ac > CURV_THRESH) {
+        if (!inCorner) {
+          inCorner = true;
+          cDir = dirNow;
+          cStart = i;
+          cAngle = sc * segLens[i];
+          cPeak = ac;
+          cApex = i;
+          cMinSpeed = this.targetSpeeds[i];
+        } else if (dirNow === cDir) {
+          cAngle += sc * segLens[i];
+          if (ac > cPeak) {
+            cPeak = ac;
+            cApex = i;
+          }
+          if (this.targetSpeeds[i] < cMinSpeed) cMinSpeed = this.targetSpeeds[i];
+        } else {
+          flushCorner((i - 1 + SAMPLES) % SAMPLES);
+          inCorner = true;
+          cDir = dirNow;
+          cStart = i;
+          cAngle = sc * segLens[i];
+          cPeak = ac;
+          cApex = i;
+          cMinSpeed = this.targetSpeeds[i];
+        }
+      } else if (inCorner) {
+        flushCorner((i - 1 + SAMPLES) % SAMPLES);
+      }
+    }
+    if (inCorner) flushCorner(SAMPLES - 1);
+
     // 3) Build single BufferGeometry with dynamic per-vertex RGBA colors
     // (RGB = live speed-reactive Green/Yellow/Red, Alpha = vanishes immediately once passed!)
     const pos = [];
@@ -1125,6 +1226,49 @@ export class CircuitTrack {
     }
 
     this.racingLineColorAttr.needsUpdate = true;
+  }
+
+  // Zero-allocation O(corners) upcoming turn lookup for driver pre-corner HUD alert!
+  getUpcomingTurn(sampleIndex, speedMs) {
+    const markers = this.turnMarkers;
+    if (!markers || markers.length === 0 || sampleIndex < 0) return null;
+
+    const myDist = this.cumDist[sampleIndex % SAMPLES];
+    const total = this.totalLengthM;
+    // Dynamic warning lookahead (~2.8–3.4s ahead, clamped 85m..245m) so driver is NEVER surprised!
+    const warnDist = Math.max(85, Math.min(245, speedMs * 3.1));
+
+    let bestCorner = null;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < markers.length; i++) {
+      const c = markers[i];
+      let dStart = this.cumDist[c.startIdx] - myDist;
+      if (dStart < -total * 0.5) dStart += total;
+      else if (dStart > total * 0.5) dStart -= total;
+
+      let dApex = this.cumDist[c.apexIdx] - myDist;
+      if (dApex < -total * 0.5) dApex += total;
+      else if (dApex > total * 0.5) dApex -= total;
+
+      // Alert while approaching start of turn OR just entering before the apex
+      if (dStart <= warnDist && dApex >= 6) {
+        const effDist = Math.max(0, dStart);
+        if (effDist < bestDist) {
+          bestDist = effDist;
+          bestCorner = c;
+        }
+      }
+    }
+
+    if (!bestCorner) return null;
+
+    const res = this._upcomingTurnResult;
+    res.dir = bestCorner.dir;
+    res.severity = bestCorner.severity;
+    res.distanceM = Math.round(bestDist / 5) * 5;
+    res.brakeHint = speedMs > bestCorner.minSpeed + 8 && (bestCorner.severity === 'SHARP' || bestCorner.severity === 'HAIRPIN' || speedMs > bestCorner.minSpeed + 16);
+    return res;
   }
 
   _buildF1BarrierWalls() {

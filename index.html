@@ -315,6 +315,7 @@
   </div>
 
   <!-- 5. In-Game HUD -->
+  <canvas id="speed-wind-canvas" class="speed-wind-canvas"></canvas>
   <div id="hud" class="hidden">
     <div class="minimap-box anim-hud-in">
       <canvas id="minimap" width="144" height="144"></canvas>
@@ -359,6 +360,18 @@
     <div id="wrong-way-banner" class="wrong-way-banner hidden">
       <div class="wrong-way-title">⚠ WRONG WAY!</div>
       <div class="wrong-way-sub" id="wrong-way-timer">AUTO RESET IN 5s — TURN AROUND!</div>
+    </div>
+
+    <!-- Upcoming Corner Alert (top-center, warns driver cleanly before every turn!) -->
+    <div id="turn-alert" class="turn-alert hidden">
+      <div class="turn-alert-icon" id="turn-alert-icon">↱</div>
+      <div class="turn-alert-body">
+        <div class="turn-alert-label" id="turn-alert-label">SHARP RIGHT</div>
+        <div class="turn-alert-meta">
+          <span id="turn-alert-dist">120m</span>
+          <span id="turn-alert-brake" class="turn-brake-pill hidden">BRAKE</span>
+        </div>
+      </div>
     </div>
 
     <div id="leaderboard" class="leaderboard anim-hud-in">
