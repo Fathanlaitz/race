@@ -101,13 +101,15 @@ export class CameraRig {
     const cy = carState.y || 0;
     this.shakeTime += clampedDt;
 
-    // Smooth longitudinal G-force (pull back on acceleration, surge forward on braking)
+    // Smooth longitudinal G-force (pull back on acceleration/Nitro, surge forward on braking)
     const targetLongG = carState.braking
-      ? -1.1
-      : carState.accelerating
-        ? Math.min(1.0, carState.speed * 0.015)
-        : 0;
-    this.gLongitudinal = THREE.MathUtils.lerp(this.gLongitudinal, targetLongG, clampedDt * 6);
+      ? -1.25
+      : carState.nitroActive
+        ? 1.55
+        : carState.accelerating
+          ? Math.min(1.05, carState.speed * 0.016)
+          : 0;
+    this.gLongitudinal = THREE.MathUtils.lerp(this.gLongitudinal, targetLongG, clampedDt * 6.5);
 
     // Smooth lateral G-force (cornering lean & apex shift)
     const targetLatG = THREE.MathUtils.clamp(carState.steerAngle * Math.min(1, carState.speed / 35), -1, 1);
@@ -140,28 +142,33 @@ export class CameraRig {
     const desiredPos = this._desiredPos;
     const desiredLook = this._desiredLook;
 
+    const speedKmh = carState.speed * 3.6;
+    const speedNorm = THREE.MathUtils.clamp(speedKmh / 320, 0, 1.25);
+    const speedSq = speedNorm * speedNorm;
+
     if (this.mode === 0) {
-      // Dynamic F1 Chase Cam with longitudinal G-force lag & corner apex lean
-      const dist = 7.4 + Math.min(carState.speed * 0.018, 1.4) + this.gLongitudinal * 0.72;
-      const latShift = this.gLateral * 0.65;
+      // Dynamic F1 Chase Cam: high-speed aero squat (drops closer to tarmac), G-force stretch & corner apex lean
+      const dist = 7.35 + speedSq * 1.55 + this.gLongitudinal * 0.85;
+      const latShift = this.gLateral * (0.55 + speedNorm * 0.35);
+      const aeroSquat = speedSq * 0.28 + (carState.nitroActive ? 0.1 : 0);
       desiredPos.set(
         carState.x - fx * dist + rx * latShift,
-        cy + 2.95 - this.gLongitudinal * 0.08,
+        cy + 2.92 - aeroSquat - this.gLongitudinal * 0.09,
         carState.z - fz * dist + rz * latShift
       );
       desiredLook.set(
-        carState.x + fx * 15 + rx * (this.gLateral * 1.1),
-        cy + 1.12,
-        carState.z + fz * 15 + rz * (this.gLateral * 1.1)
+        carState.x + fx * (15 + speedNorm * 4) + rx * (this.gLateral * 1.15),
+        cy + 1.08 - aeroSquat * 0.25,
+        carState.z + fz * (15 + speedNorm * 4) + rz * (this.gLateral * 1.15)
       );
     } else if (this.mode === 1) {
       // Authentic F1 Broadcast T-Cam above airbox
       const cfx = Math.sin(carState.heading);
       const cfz = -Math.cos(carState.heading);
       desiredPos.set(
-        carState.x - cfx * (0.45 + this.gLongitudinal * 0.06),
-        cy + 1.48,
-        carState.z - cfz * (0.45 + this.gLongitudinal * 0.06)
+        carState.x - cfx * (0.45 + this.gLongitudinal * 0.08),
+        cy + 1.48 - speedSq * 0.04,
+        carState.z - cfz * (0.45 + this.gLongitudinal * 0.08)
       );
       desiredLook.set(carState.x + cfx * 28, cy + 1.14, carState.z + cfz * 28);
     } else {
@@ -178,28 +185,30 @@ export class CameraRig {
     this.currentPos.lerp(desiredPos, posLerp);
     this.currentLook.lerp(desiredLook, lookLerp);
 
-    // Realistic micro-vibration: high-speed aero buffeting + kerb rumble + crash impact shake
-    const speedKmh = carState.speed * 3.6;
-    const speedVib = Math.max(0, (speedKmh - 140) / 180) * 0.028;
-    const kerbVib = onKerb && carState.speed > 8 ? 0.065 : 0;
+    // Realistic multi-frequency high-speed aero buffeting, road-surface chatter, kerb rumble & crash shake
+    const highSpeedFactor = Math.max(0, (speedKmh - 120) / 200);
+    const speedVib = (highSpeedFactor * highSpeedFactor) * (carState.nitroActive ? 0.085 : 0.052);
+    const kerbVib = onKerb && carState.speed > 8 ? 0.075 : 0;
     const crashVib = this.impactShake * 0.42;
     const totalShake = speedVib + kerbVib + crashVib;
 
-    const sx = (Math.sin(this.shakeTime * 57) + Math.cos(this.shakeTime * 89)) * 0.5 * totalShake;
-    const sy = (Math.cos(this.shakeTime * 63) + Math.sin(this.shakeTime * 97)) * 0.5 * totalShake;
+    const t = this.shakeTime;
+    const sx = (Math.sin(t * 61) * 0.55 + Math.cos(t * 107) * 0.45) * totalShake;
+    const sy = (Math.cos(t * 73) * 0.5 + Math.sin(t * 131) * 0.5) * totalShake * 1.15;
 
-    this.camera.position.set(this.currentPos.x + sx, this.currentPos.y + sy, this.currentPos.z + sx * 0.5);
+    this.camera.position.set(this.currentPos.x + sx, this.currentPos.y + sy, this.currentPos.z + sx * 0.55);
     this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(this.currentLook.x + sx * 0.4, this.currentLook.y + sy * 0.4, this.currentLook.z);
+    this.camera.lookAt(this.currentLook.x + sx * 0.35, this.currentLook.y + sy * 0.35, this.currentLook.z);
 
-    // Subtle realistic cornering horizon banking (roll)
-    const targetRoll = -this.gLateral * (this.mode === 0 ? 0.042 : 0.028) + sx * 0.08;
-    this.smoothRoll = THREE.MathUtils.lerp(this.smoothRoll, targetRoll, clampedDt * 8);
+    // Realistic cornering horizon banking + subtle high-speed aero micro-roll
+    const aeroMicroRoll = highSpeedFactor > 0.3 ? Math.sin(t * 43) * highSpeedFactor * 0.0045 : 0;
+    const targetRoll = -this.gLateral * (this.mode === 0 ? 0.048 : 0.032) + sx * 0.09 + aeroMicroRoll;
+    this.smoothRoll = THREE.MathUtils.lerp(this.smoothRoll, targetRoll, clampedDt * 8.5);
     this.camera.rotateZ(this.smoothRoll);
 
-    // Dynamic FOV sensation of speed (56 deg -> 74 deg at 315 km/h + extra Nitro punch!)
-    const nitroBoostFov = carState.nitroActive ? 6.5 : 0;
-    const targetFov = 56 + Math.min(carState.speed * 0.21, 18) + this.gLongitudinal * 1.6 + nitroBoostFov;
+    // Progressive realistic wide-angle speed FOV (56 deg -> 79 deg at 320 km/h -> 86 deg with Nitro!)
+    const nitroBoostFov = carState.nitroActive ? 7.5 : 0;
+    const targetFov = 56 + speedSq * 22.5 + this.gLongitudinal * 1.8 + nitroBoostFov;
     this._setFovSmooth(targetFov, Math.min(1, clampedDt * 5.5));
   }
 }

@@ -375,13 +375,44 @@ export class CircuitTrack {
 
   _computeAdaptiveOffsets() {
     const minWindow = 22;
+
+    // 1) Precompute smoothed signed corner curvature so outer gravel traps expand smoothly before apex & taper after exit!
+    const rawCurv = new Float32Array(SAMPLES);
+    for (let i = 0; i < SAMPLES; i++) {
+      const prev = this.samples[(i - 3 + SAMPLES) % SAMPLES];
+      const next = this.samples[(i + 3) % SAMPLES];
+      let dH = next.heading - prev.heading;
+      while (dH > Math.PI) dH -= Math.PI * 2;
+      while (dH < -Math.PI) dH += Math.PI * 2;
+      rawCurv[i] = dH;
+    }
+    const smoothCurv = new Float32Array(rawCurv);
+    for (let pass = 0; pass < 4; pass++) {
+      const copy = new Float32Array(smoothCurv);
+      for (let i = 0; i < SAMPLES; i++) {
+        const p = (i - 1 + SAMPLES) % SAMPLES;
+        const n = (i + 1) % SAMPLES;
+        smoothCurv[i] = (copy[p] + copy[i] * 2 + copy[n]) * 0.25;
+      }
+    }
+
     for (let i = 0; i < SAMPLES; i++) {
       const a = this.samples[i];
       const b = this.samples[(i + 1) % SAMPLES];
       let minLeft = DEFAULT_WALL_OFFSET;
       let minRight = DEFAULT_WALL_OFFSET;
 
-      // 1) Anti-bowtie curvature clamp on BOTH a and b around tight hairpins
+      // Push outer barrier WAY BACK at sharp corners to create realistic wide F1 sand/gravel traps!
+      // Right turn (smoothCurv > 0) => left (-1) is outside; Left turn (smoothCurv < 0) => right (+1) is outside.
+      const k = smoothCurv[i];
+      const absK = Math.abs(k);
+      if (absK > 0.12 && a.y < 0.5) {
+        const extraGravel = Math.min(20, (absK - 0.12) * 58);
+        if (k > 0) minLeft += extraGravel;
+        else minRight += extraGravel;
+      }
+
+      // 2) Anti-bowtie curvature clamp on inside of tight hairpins
       let dH = b.heading - a.heading;
       while (dH > Math.PI) dH -= Math.PI * 2;
       while (dH < -Math.PI) dH += Math.PI * 2;
@@ -396,7 +427,6 @@ export class CircuitTrack {
           minLeft = Math.min(minLeft, maxInner);
         }
       }
-      // Also check curvature entering a from prev
       const prevS = this.samples[(i - 1 + SAMPLES) % SAMPLES];
       let dHPrev = a.heading - prevS.heading;
       while (dHPrev > Math.PI) dHPrev -= Math.PI * 2;
@@ -408,7 +438,8 @@ export class CircuitTrack {
         else minLeft = Math.min(minLeft, maxInPrev);
       }
 
-      // 2) Parallel street clearance clamp (e.g. Baku boulevard, Monaco harbour)
+      // 3) Parallel street clearance clamp (guarantees wide gravel traps NEVER overlap adjacent track legs!)
+      const maxProbeDist = (DEFAULT_WALL_OFFSET + 20) * 2.15;
       for (let j = 0; j < SAMPLES; j++) {
         let diff = Math.abs(i - j);
         if (diff > SAMPLES / 2) diff = SAMPLES - diff;
@@ -420,7 +451,7 @@ export class CircuitTrack {
         const dx = other.x - a.x;
         const dz = other.z - a.z;
         const dist = Math.hypot(dx, dz);
-        if (dist > DEFAULT_WALL_OFFSET * 2.15) continue;
+        if (dist > maxProbeDist) continue;
 
         const sideDot = dx * a.rx + dz * a.rz;
         const safeHalf = Math.max(5.5, dist * 0.44);
@@ -436,8 +467,8 @@ export class CircuitTrack {
       a.halfRoad = Math.min(ROAD_WIDTH * 0.5, Math.min(minLeft, minRight) - 0.75);
     }
 
-    // Smooth offsets lightly so wall transitions flow naturally
-    for (let pass = 0; pass < 2; pass++) {
+    // Smooth wall transitions gracefully into sweeping gravel trap basins (4 passes)
+    for (let pass = 0; pass < 4; pass++) {
       const origL = this.samples.map((s) => s.wallLeft);
       const origR = this.samples.map((s) => s.wallRight);
       const origH = this.samples.map((s) => s.halfRoad);
@@ -531,6 +562,35 @@ export class CircuitTrack {
           const p4 = [a.x + a.rx * aMax * side, ay, a.z + a.rz * aMax * side];
           const p5 = [b.x + b.rx * bMax * side, by, b.z + b.rz * bMax * side];
           pushColoredQuad(runoffPos, runoffColors, p1, p4, p3, p5, colBase, flip);
+        } else if (isOutsideCorner && (aSpan > 6.5 || (theme.runoffMode === 'gravel' && isSharpCorner && aSpan > 2.2))) {
+          // Real-F1 wide sand/gravel trap on the outside of sharp corners so overshooting cars slow safely!
+          const apronFrac = Math.min(0.28, 2.8 / aSpan);
+          const aMid = aStart + aSpan * apronFrac;
+          const bMid = bStart + bSpan * apronFrac;
+          pushColoredQuad(
+            runoffPos, runoffColors,
+            [a.x + a.rx * aStart * side, ay + 0.008, a.z + a.rz * aStart * side],
+            [a.x + a.rx * aMid * side, ay + 0.008, a.z + a.rz * aMid * side],
+            [b.x + b.rx * bStart * side, by + 0.008, b.z + b.rz * bStart * side],
+            [b.x + b.rx * bMid * side, by + 0.008, b.z + b.rz * bMid * side],
+            colStripeA,
+            flip
+          );
+          const g0 = [a.x + a.rx * aMid * side, ay + 0.012, a.z + a.rz * aMid * side];
+          const g1 = [a.x + a.rx * aMax * side, ay + 0.012, a.z + a.rz * aMax * side];
+          const g2 = [b.x + b.rx * bMid * side, by + 0.012, b.z + b.rz * bMid * side];
+          const g3 = [b.x + b.rx * bMax * side, by + 0.012, b.z + b.rz * bMax * side];
+          const gVerts = flip ? [g1, g0, g3, g3, g0, g2] : [g0, g1, g2, g2, g1, g3];
+          const u0 = i * 0.55;
+          const u1 = (i + 1) * 0.55;
+          const gWidthTile = Math.max(1, aSpan * 0.18);
+          const gUvList = flip
+            ? [[gWidthTile, u0], [0, u0], [gWidthTile, u1], [gWidthTile, u1], [0, u0], [0, u1]]
+            : [[0, u0], [gWidthTile, u0], [0, u1], [0, u1], [gWidthTile, u0], [gWidthTile, u1]];
+          for (let g = 0; g < 6; g++) {
+            gravelPos.push(gVerts[g][0], gVerts[g][1], gVerts[g][2]);
+            gravelUvs.push(gUvList[g][0], gUvList[g][1]);
+          }
         } else if (isOutsideCorner && theme.runoffMode === 'stripes') {
           // Dramatic Spa Eau Rouge / Austria sweeping 4-band FIA painted runoff stripes!
           const bands = [
@@ -554,33 +614,6 @@ export class CircuitTrack {
               band.col,
               flip
             );
-          }
-        } else if (isOutsideCorner && theme.runoffMode === 'gravel' && isSharpCorner && aSpan > 2.0) {
-          // Classic Imola / Monza / Suzuka: painted apron behind kerb + raked sand gravel trap!
-          const aMid = aStart + aSpan * 0.28;
-          const bMid = bStart + bSpan * 0.28;
-          pushColoredQuad(
-            runoffPos, runoffColors,
-            [a.x + a.rx * aStart * side, ay + 0.008, a.z + a.rz * aStart * side],
-            [a.x + a.rx * aMid * side, ay + 0.008, a.z + a.rz * aMid * side],
-            [b.x + b.rx * bStart * side, by + 0.008, b.z + b.rz * bStart * side],
-            [b.x + b.rx * bMid * side, by + 0.008, b.z + b.rz * bMid * side],
-            colStripeA,
-            flip
-          );
-          const g0 = [a.x + a.rx * aMid * side, ay + 0.012, a.z + a.rz * aMid * side];
-          const g1 = [a.x + a.rx * aMax * side, ay + 0.012, a.z + a.rz * aMax * side];
-          const g2 = [b.x + b.rx * bMid * side, by + 0.012, b.z + b.rz * bMid * side];
-          const g3 = [b.x + b.rx * bMax * side, by + 0.012, b.z + b.rz * bMax * side];
-          const gVerts = flip ? [g1, g0, g3, g3, g0, g2] : [g0, g1, g2, g2, g1, g3];
-          const u0 = i * 0.55;
-          const u1 = (i + 1) * 0.55;
-          const gUvList = flip
-            ? [[1, u0], [0, u0], [1, u1], [1, u1], [0, u0], [0, u1]]
-            : [[0, u0], [1, u0], [0, u1], [0, u1], [1, u0], [1, u1]];
-          for (let g = 0; g < 6; g++) {
-            gravelPos.push(gVerts[g][0], gVerts[g][1], gVerts[g][2]);
-            gravelUvs.push(gUvList[g][0], gUvList[g][1]);
           }
         } else if (isOutsideCorner) {
           // Modern Painted FIA Runoff (Yas Marina Blue / Burgundy / Teal) + crisp white inner accent

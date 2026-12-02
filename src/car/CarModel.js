@@ -551,11 +551,9 @@ export class CarModel {
     this.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.bodyPivot.rotation.x, targetPitch, dt * 10) + this.crashRecoilX;
     this.bodyPivot.rotation.y = this.crashYawJolt;
 
-    // Authentic F1 Titanium Skid-Block Sparks spraying under the rear plank at >235 km/h or over kerbs!
+    // Subtle kerb titanium sparks ONLY when NOT using Nitro (Nitro shows pure blue exhaust flame only!)
     const speedKmh = (state.speed || 0) * 3.6;
-    const sparkChance = (onRoad && (speedKmh > 235 || state.nitroActive || (onKerb && speedKmh > 155)))
-      ? (state.nitroActive ? 0.85 : onKerb ? 0.72 : 0.42)
-      : 0;
+    const sparkChance = (!state.nitroActive && onRoad && onKerb && speedKmh > 165) ? 0.5 : 0;
     if (sparkChance > 0 && Math.random() < sparkChance) {
       const sinH = Math.sin(state.heading);
       const cosH = Math.cos(state.heading);
