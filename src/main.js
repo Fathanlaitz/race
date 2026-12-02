@@ -9,7 +9,6 @@ import { CameraRig } from './game/CameraRig.js';
 import { BackgroundLoop } from './game/BackgroundLoop.js';
 import { SpeedMotionBlur } from './fx/SpeedMotionBlur.js';
 import { SoundEngine } from './audio/SoundEngine.js';
-import { VoiceChat } from './audio/VoiceChat.js';
 import { HUD } from './ui/HUD.js';
 import { MultiplayerClient } from './net/MultiplayerClient.js';
 
@@ -84,9 +83,6 @@ const carPhysics = new CarPhysics();
 const cameraRig = new CameraRig(camera);
 const sound = new SoundEngine();
 const hud = new HUD();
-const voice = new VoiceChat({
-  onStatusChange: (status) => hud.setVoiceState(status)
-});
 hud.initMinimap(track.samples);
 hud.updateCarPreviewBadge(selectedTeamId);
 hud.setGfxLabel(gfxMode);
@@ -483,9 +479,6 @@ const mp = new MultiplayerClient({
     if (data.circuitId) applyCircuitChange(data.circuitId);
     if (data.totalLaps) totalLaps = data.totalLaps;
 
-    voice.attachPeer(mp.peer, mp.peer?.id);
-    voice.syncPlayers(lobbyPlayers, mp.playerId);
-
     const url = new URL(window.location.href);
     url.searchParams.set('room', currentRoom);
     window.history.replaceState({}, '', url);
@@ -509,7 +502,6 @@ const mp = new MultiplayerClient({
     clearVoteRevealTimer();
     soloVoteActive = false;
     setAerialViewMode(false);
-    voice.stopAll();
     clearRemoteCars();
     lobbyPlayers = [];
     isReady = false;
@@ -530,7 +522,6 @@ const mp = new MultiplayerClient({
     knownLobbyIds = new Set(incoming.map((p) => p.id));
 
     lobbyPlayers = incoming;
-    voice.syncPlayers(lobbyPlayers, mp.playerId);
     if (data.circuitId && data.circuitId !== selectedCircuitId && phase === 'lobby') {
       applyCircuitChange(data.circuitId);
     }
@@ -564,7 +555,7 @@ const mp = new MultiplayerClient({
   },
   onRaceStart: (data) => {
     lobbyPlayers = data.players || [];
-    voice.syncPlayers(lobbyPlayers, mp.playerId);
+    netClockOffset = null;
     if (data.totalLaps) totalLaps = data.totalLaps;
     const winnerId = data.winnerCircuitId || data.circuitId || selectedCircuitId;
     const myGrid = data.gridOrder?.find((g) => g.id === mp.playerId);
@@ -590,9 +581,9 @@ const mp = new MultiplayerClient({
       renderLobbyUI();
     }, 2000);
   },
-  onSnapshot: (players) => {
+  onSnapshot: (players, hostTimeSec = null) => {
     lobbyPlayers = players;
-    syncSnapshot(players);
+    syncSnapshot(players, hostTimeSec);
     if (phase === 'finished') {
       const merged = mergeLocalIntoStandings(players, 1);
       hud.renderFinishList(merged, getMyId());
@@ -606,7 +597,6 @@ const mp = new MultiplayerClient({
     }
     if (data.players) lobbyPlayers = data.players;
     knownLobbyIds = new Set(lobbyPlayers.map((p) => p.id));
-    voice.syncPlayers(lobbyPlayers, mp.playerId);
 
     if (phase === 'lobby') {
       syncLobbyCarsOnGrid(lobbyPlayers);
@@ -649,7 +639,7 @@ const mp = new MultiplayerClient({
 
       clearRemoteCars();
       lobbyPlayers = [];
-      voice.stopAll();
+      netClockOffset = null;
 
       if (phase === 'voting' || phase === 'vote_reveal') {
         clearVoteRevealTimer();
@@ -667,8 +657,25 @@ const mp = new MultiplayerClient({
   }
 });
 
-function syncSnapshot(players) {
-  const now = performance.now();
+// Smoothed clock offset (localNowSec - hostTimeSec) for jitter-free 85ms Hermite interpolation
+let netClockOffset = null;
+const INTERP_DELAY_SEC = 0.085;
+
+function syncSnapshot(players, hostTimeSec = null) {
+  const nowSec = performance.now() * 0.001;
+  let snapT = nowSec;
+  if (hostTimeSec != null) {
+    const sampleOffset = nowSec - hostTimeSec;
+    if (netClockOffset == null || Math.abs(sampleOffset - netClockOffset) > 0.6) {
+      netClockOffset = sampleOffset;
+    } else {
+      netClockOffset += (sampleOffset - netClockOffset) * 0.05;
+    }
+    snapT = hostTimeSec;
+  } else if (netClockOffset != null) {
+    snapT = nowSec - netClockOffset;
+  }
+
   const seen = new Set();
   for (const p of players) {
     if (p.id === mp.playerId) continue;
@@ -676,6 +683,21 @@ function syncSnapshot(players) {
 
     const pvx = p.vx != null ? p.vx : Math.sin(p.heading || 0) * (p.speed || 0);
     const pvz = p.vz != null ? p.vz : -Math.cos(p.heading || 0) * (p.speed || 0);
+    const sample = {
+      t: snapT,
+      x: p.x || 0,
+      y: p.y || 0,
+      z: p.z || 0,
+      vx: pvx,
+      vz: pvz,
+      heading: p.heading || 0,
+      angularVel: p.angularVel || 0,
+      speed: p.speed || 0,
+      steer: p.steer || 0,
+      braking: Boolean(p.braking),
+      nitroActive: Boolean(p.nitroActive),
+      finished: Boolean(p.finished)
+    };
 
     let entry = remoteCars.get(p.id);
     if (!entry) {
@@ -686,32 +708,25 @@ function syncSnapshot(players) {
       model.root.visible = phase !== 'voting' && phase !== 'vote_reveal';
       entry = {
         model,
-        cur: { x: p.x, y: p.y || 0, z: p.z, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking, nitroActive: Boolean(p.nitroActive) },
-        target: { x: p.x, y: p.y || 0, z: p.z, vx: pvx, vz: pvz, heading: p.heading, speed: p.speed, steer: p.steer, braking: p.braking, nitroActive: Boolean(p.nitroActive), finished: Boolean(p.finished) },
-        lastRawX: p.x,
-        lastRawZ: p.z,
-        lastUpdateMs: now,
+        cur: { ...sample },
+        buffer: [sample],
         teamId: p.teamId || 'mercedes'
       };
       remoteCars.set(p.id, entry);
     } else {
-      const moved = p.x !== entry.lastRawX || p.z !== entry.lastRawZ;
-      if (moved || (p.speed || 0) < 0.5 || p.finished) {
-        entry.target.x = p.x;
-        entry.target.y = p.y || 0;
-        entry.target.z = p.z;
-        entry.target.vx = pvx;
-        entry.target.vz = pvz;
-        entry.target.heading = p.heading;
-        entry.target.speed = p.speed;
-        entry.target.steer = p.steer;
-        entry.target.braking = Boolean(p.braking);
-        entry.target.nitroActive = Boolean(p.nitroActive);
-        entry.target.finished = Boolean(p.finished);
-        entry.lastRawX = p.x;
-        entry.lastRawZ = p.z;
-        entry.lastUpdateMs = now;
+      const buf = entry.buffer;
+      const last = buf[buf.length - 1];
+      // Push snapshot if timestamp advanced (or replace in lobby/grid)
+      if (!last || snapT > last.t + 0.001 || phase !== 'racing') {
+        if (phase !== 'racing') {
+          buf.length = 0;
+        }
+        buf.push(sample);
+        if (buf.length > 12) buf.shift();
+      } else {
+        buf[buf.length - 1] = sample;
       }
+
       if (p.teamId && p.teamId !== entry.teamId) {
         entry.teamId = p.teamId;
         entry.model.setTeam(p.teamId);
@@ -850,29 +865,6 @@ function toggleRacingLine() {
   hud.setLineIcon(racingLineOn);
 }
 
-async function handleToggleVoice() {
-  sound.init();
-  sound.playUiClick();
-  if (!mp.connected) {
-    const msg = 'Join or create an online lobby to use Proximity Voice Chat!';
-    if (phase === 'lobby') hud.showLobbyToast(msg);
-    else hud.showToast(msg);
-    return;
-  }
-  voice.attachPeer(mp.peer, mp.peer?.id);
-  voice.syncPlayers(lobbyPlayers, mp.playerId);
-  const res = await voice.toggleVoice();
-  const msg = !res.enabled
-    ? 'Voice Chat turned OFF'
-    : !res.hasMic
-      ? 'Mic unavailable — Listen-only Proximity Voice ON'
-      : res.muted
-        ? 'Microphone MUTED (you can still hear nearby drivers)'
-        : 'Proximity Voice Chat LIVE!';
-  if (phase === 'lobby') hud.showLobbyToast(msg);
-  else hud.showToast(msg);
-}
-
 // Keyboard listeners
 const keyMap = {
   KeyW: 'forward',
@@ -905,10 +897,6 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     sound.init();
     hud.setAudioIcon(sound.toggleSfx());
-    return;
-  }
-  if (e.code === 'KeyT') {
-    handleToggleVoice();
     return;
   }
 
@@ -968,8 +956,6 @@ function cycleGfxPreset() {
 
 document.getElementById('lobby-gfx-btn').addEventListener('click', cycleGfxPreset);
 document.getElementById('btn-gfx').addEventListener('click', cycleGfxPreset);
-document.getElementById('lobby-voice-btn').addEventListener('click', handleToggleVoice);
-document.getElementById('btn-voice').addEventListener('click', handleToggleVoice);
 
 // 0. Device Mode Picker (LAPTOP / PC vs MOBILE / HP Fullscreen + Landscape)
 let deviceMode = null;
@@ -1123,7 +1109,7 @@ document.getElementById('lobby-leave-btn').addEventListener('click', () => {
   if (hud.isTransitioning) return;
   clearVoteRevealTimer();
   soloVoteActive = false;
-  voice.stopAll();
+  netClockOffset = null;
   mp.disconnect();
   clearRemoteCars();
   lobbyPlayers = [];
@@ -1297,31 +1283,128 @@ function updateLapProgress(progress, dt) {
   lastProgress = progress;
 }
 
+// Butter-smooth 85ms Snapshot Interpolation Buffer + Cubic Hermite Spline + Curved angularVel Extrapolation!
 function updateRemoteCars(dt) {
-  const now = performance.now();
-  const lerpFactor = Math.min(1, dt * 13);
+  const nowSec = performance.now() * 0.001;
+  const estHostNow = netClockOffset != null ? (nowSec - netClockOffset) : nowSec;
+  const renderT = estHostNow - INTERP_DELAY_SEC;
+  const microSmooth = Math.min(1, dt * 28);
+
   for (const [, entry] of remoteCars.entries()) {
-    // Smooth velocity dead-reckoning between network packets so remote cars never freeze on the minimap or track!
-    const ageSec = (now - (entry.lastUpdateMs || now)) * 0.001;
-    if (phase === 'racing' && !entry.target.finished && entry.target.speed > 0.6 && ageSec < 0.75) {
-      const damping = ageSec > 0.25 ? Math.max(0.25, 1 - (ageSec - 0.25) * 1.4) : 1;
-      entry.target.x += (entry.target.vx || 0) * dt * damping;
-      entry.target.z += (entry.target.vz || 0) * dt * damping;
+    const buf = entry.buffer;
+    if (!buf || buf.length === 0) continue;
+
+    // Outside racing (lobby/grid), glide smoothly directly to latest slot
+    if (phase !== 'racing' || buf.length === 1 && renderT <= buf[0].t) {
+      const latest = buf[buf.length - 1];
+      const f = Math.min(1, dt * 14);
+      entry.cur.x += (latest.x - entry.cur.x) * f;
+      entry.cur.y += (latest.y - entry.cur.y) * f;
+      entry.cur.z += (latest.z - entry.cur.z) * f;
+      let dH = latest.heading - entry.cur.heading;
+      while (dH > Math.PI) dH -= Math.PI * 2;
+      while (dH < -Math.PI) dH += Math.PI * 2;
+      entry.cur.heading += dH * f;
+      entry.cur.speed = latest.speed;
+      entry.cur.steer = latest.steer;
+      entry.cur.braking = latest.braking;
+      entry.cur.nitroActive = latest.nitroActive;
+      entry.model.updateVisuals(entry.cur, dt);
+      continue;
     }
 
-    entry.cur.x += (entry.target.x - entry.cur.x) * lerpFactor;
-    entry.cur.y += (entry.target.y - entry.cur.y) * lerpFactor;
-    entry.cur.z += (entry.target.z - entry.cur.z) * lerpFactor;
+    // Discard ancient snapshots behind render window
+    while (buf.length > 2 && buf[1].t <= renderT) {
+      buf.shift();
+    }
 
-    let hDiff = entry.target.heading - entry.cur.heading;
-    while (hDiff > Math.PI) hDiff -= Math.PI * 2;
-    while (hDiff < -Math.PI) hDiff += Math.PI * 2;
-    entry.cur.heading += hDiff * lerpFactor;
+    let tx, ty, tz, th, tSpeed, tSteer, tBraking, tNitro;
 
-    entry.cur.speed = entry.target.speed;
-    entry.cur.steer = entry.target.steer;
-    entry.cur.braking = entry.target.braking;
-    entry.cur.nitroActive = entry.target.nitroActive;
+    if (buf.length >= 2 && renderT >= buf[0].t && renderT <= buf[1].t) {
+      // CASE A: Exact Cubic Hermite Spline interpolation between A and B!
+      const A = buf[0];
+      const B = buf[1];
+      const dtSeg = Math.max(0.001, B.t - A.t);
+      const u = Math.max(0, Math.min(1, (renderT - A.t) / dtSeg));
+
+      const jumpSq = (B.x - A.x) * (B.x - A.x) + (B.z - A.z) * (B.z - A.z);
+      if (jumpSq > 450) {
+        // Player pressed Reset (R) -> snap cleanly without giant spline arc
+        tx = B.x;
+        ty = B.y;
+        tz = B.z;
+        th = B.heading;
+      } else {
+        const u2 = u * u;
+        const u3 = u2 * u;
+        const h00 = 2 * u3 - 3 * u2 + 1;
+        const h10 = u3 - 2 * u2 + u;
+        const h01 = -2 * u3 + 3 * u2;
+        const h11 = u3 - u2;
+
+        tx = h00 * A.x + h10 * (A.vx * dtSeg) + h01 * B.x + h11 * (B.vx * dtSeg);
+        tz = h00 * A.z + h10 * (A.vz * dtSeg) + h01 * B.z + h11 * (B.vz * dtSeg);
+        ty = A.y + (B.y - A.y) * u;
+
+        let dH = B.heading - A.heading;
+        while (dH > Math.PI) dH -= Math.PI * 2;
+        while (dH < -Math.PI) dH += Math.PI * 2;
+        th = A.heading + dH * u;
+      }
+
+      tSpeed = A.speed + (B.speed - A.speed) * u;
+      tSteer = A.steer + (B.steer - A.steer) * u;
+      tBraking = B.braking;
+      tNitro = B.nitroActive;
+    } else {
+      // CASE B: Curved Extrapolation with angularVel when a packet is briefly delayed!
+      const latest = buf[buf.length - 1];
+      const extDt = Math.max(0, Math.min(0.35, renderT - latest.t));
+      if (!latest.finished && latest.speed > 0.5 && extDt > 0) {
+        const damp = extDt > 0.14 ? Math.max(0.3, 1 - (extDt - 0.14) * 2.4) : 1;
+        const dAng = latest.angularVel * extDt * damp;
+        const cosHalf = Math.cos(dAng * 0.5);
+        const sinHalf = Math.sin(dAng * 0.5);
+        const evx = latest.vx * cosHalf - latest.vz * sinHalf;
+        const evz = latest.vx * sinHalf + latest.vz * cosHalf;
+
+        tx = latest.x + evx * extDt * damp;
+        tz = latest.z + evz * extDt * damp;
+        ty = latest.y;
+        th = latest.heading + dAng;
+      } else {
+        tx = latest.x;
+        ty = latest.y;
+        tz = latest.z;
+        th = latest.heading;
+      }
+      tSpeed = latest.speed;
+      tSteer = latest.steer;
+      tBraking = latest.braking;
+      tNitro = latest.nitroActive;
+    }
+
+    // Ultra-tight micro-smoothing eliminates any discontinuity between extrapolation & fresh packets
+    const snapSq = (tx - entry.cur.x) * (tx - entry.cur.x) + (tz - entry.cur.z) * (tz - entry.cur.z);
+    if (snapSq > 450) {
+      entry.cur.x = tx;
+      entry.cur.y = ty;
+      entry.cur.z = tz;
+      entry.cur.heading = th;
+    } else {
+      entry.cur.x += (tx - entry.cur.x) * microSmooth;
+      entry.cur.y += (ty - entry.cur.y) * microSmooth;
+      entry.cur.z += (tz - entry.cur.z) * microSmooth;
+      let dH = th - entry.cur.heading;
+      while (dH > Math.PI) dH -= Math.PI * 2;
+      while (dH < -Math.PI) dH += Math.PI * 2;
+      entry.cur.heading += dH * microSmooth;
+    }
+
+    entry.cur.speed = tSpeed;
+    entry.cur.steer = tSteer;
+    entry.cur.braking = tBraking;
+    entry.cur.nitroActive = tNitro;
 
     entry.model.updateVisuals(entry.cur, dt);
   }
@@ -1330,7 +1413,6 @@ function updateRemoteCars(dt) {
 // Real-Time Simulation Step (runs in BOTH foreground & background tabs!)
 let soloLbTimer = 0;
 let soundUpdateTimer = 0;
-let voiceProxTimer = 0;
 let lastOnRoad = true;
 
 function onSimulationTick(dt) {
@@ -1467,6 +1549,7 @@ function onSimulationTick(dt) {
       vx: carPhysics.vx,
       vz: carPhysics.vz,
       heading: carPhysics.heading,
+      angularVel: carPhysics.angularVel,
       speed: carPhysics.speed,
       steer: carPhysics.steerAngle,
       braking: carPhysics.braking,
@@ -1505,13 +1588,6 @@ function onSimulationTick(dt) {
   if (soundUpdateTimer >= 0.033) {
     soundUpdateTimer = 0;
     sound.update(carPhysics, phase === 'racing', { onKerb: onKerbNow, tireScrub });
-  }
-
-  // Update Proximity Voice Chat distance attenuation at ~15 Hz
-  voiceProxTimer += dt;
-  if (voiceProxTimer >= 0.066) {
-    voiceProxTimer = 0;
-    voice.updateProximity(carPhysics, remoteCars, phase === 'racing');
   }
 
   const hideLine = phase !== 'racing' && phase !== 'countdown';

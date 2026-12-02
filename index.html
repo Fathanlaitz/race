@@ -106,8 +106,8 @@
       <div class="controls-grid">
         <div class="ctrl-item"><kbd>W A S D</kbd> / <kbd>Arrows</kbd><span>Drive &amp; Steer</span></div>
         <div class="ctrl-item"><kbd>SHIFT</kbd> / <kbd>SPACE</kbd><span>Nitro / Handbrake</span></div>
-        <div class="ctrl-item"><kbd>T</kbd><span>Proximity Voice Chat</span></div>
-        <div class="ctrl-item"><kbd>V</kbd> / <kbd>L</kbd> / <kbd>B</kbd><span>Cam / Line / Music</span></div>
+        <div class="ctrl-item"><kbd>V</kbd> / <kbd>L</kbd><span>Camera / Racing Line</span></div>
+        <div class="ctrl-item"><kbd>B</kbd> / <kbd>M</kbd><span>F1 Music / SFX</span></div>
       </div>
     </div>
   </div>
@@ -123,7 +123,6 @@
         <div class="lobby-header-actions">
           <div class="header-pill-row">
             <span class="status-tag" id="lobby-net-tag">CONNECTING</span>
-            <button id="lobby-voice-btn" class="mini-copy-btn" title="Toggle Proximity Voice Chat (T)">VOICE: OFF</button>
             <button id="lobby-gfx-btn" class="mini-copy-btn" title="Switch Graphics Quality">GFX: BALANCED</button>
           </div>
           <button id="lobby-invite-btn" class="mini-copy-btn invite-accent">Copy Invite Link</button>
@@ -179,7 +178,7 @@
       <div class="lobby-drivers-dock anim-slide-right">
         <div class="dock-header">
           <span class="dock-live-dot"></span>
-          <span>PLAYERS IN LOBBY (<span id="lobby-player-count">1</span>)</span>
+          <span>PLAYERS IN LOBBY (<span id="lobby-player-count">1</span>/8)</span>
         </div>
         <div id="lobby-player-list" class="dock-player-list"></div>
         <div id="lobby-toast" class="lobby-toast hidden"></div>
@@ -344,7 +343,6 @@
 
       <div class="top-actions">
         <button id="btn-fs" class="icon-btn mobile-only-btn" title="Toggle Fullscreen">FS</button>
-        <button id="btn-voice" class="icon-btn" title="Toggle Proximity Voice Chat (T)">MIC OFF</button>
         <button id="btn-gfx" class="icon-btn" title="Graphics Quality">BAL</button>
         <button id="btn-line" class="icon-btn active-toggle" title="Toggle F1 Racing Line (L)">LINE</button>
         <button id="btn-music" class="icon-btn active-toggle" title="Toggle F1 Music (B)">BGM</button>
@@ -418,8 +416,8 @@
       <span><kbd>WASD</kbd> Drive</span>
       <span><kbd>SHIFT</kbd> Nitro</span>
       <span><kbd>SPACE</kbd> Handbrake</span>
-      <span><kbd>T</kbd> Voice</span>
       <span><kbd>V</kbd> Cam</span>
+      <span><kbd>L</kbd> Line</span>
       <span><kbd>R</kbd> Reset</span>
     </div>
 

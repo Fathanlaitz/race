@@ -1,12 +1,20 @@
 import Peer from 'peerjs';
 import { F1_CIRCUITS } from '../data/f1Circuits.js';
 
+export const MAX_PLAYERS = 8;
+
 const PEER_PREFIX = 'race-f1-fathan-';
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' }
 ];
+
+const MSG_STATE = 1;
+const MSG_SNAPSHOT = 2;
+const STATE_BYTES = 48;
+const SNAP_HEADER_BYTES = 8;
+const SNAP_PLAYER_BYTES = 44;
 
 function randomRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -15,6 +23,129 @@ function randomRoomCode() {
     code += chars[Math.floor(Math.random() * chars.length)];
   }
   return code;
+}
+
+function isNewerSeq(seq, lastSeq) {
+  if (lastSeq < 0) return true;
+  const diff = (seq - lastSeq + 65536) & 65535;
+  return diff > 0 && diff < 32768;
+}
+
+function toDataView(data) {
+  if (data instanceof ArrayBuffer) return new DataView(data);
+  if (ArrayBuffer.isView(data)) return new DataView(data.buffer, data.byteOffset, data.byteLength);
+  return null;
+}
+
+function encodeGuestState(numId, seq, state) {
+  const buf = new ArrayBuffer(STATE_BYTES);
+  const dv = new DataView(buf);
+  const flags = (state.braking ? 1 : 0) | (state.nitroActive ? 2 : 0) | (state.finished ? 4 : 0);
+  dv.setUint8(0, MSG_STATE);
+  dv.setUint8(1, flags);
+  dv.setUint16(2, seq & 65535, true);
+  dv.setUint16(4, Math.max(1, state.lap || 1), true);
+  dv.setUint16(6, numId & 65535, true);
+  dv.setFloat32(8, state.x || 0, true);
+  dv.setFloat32(12, state.y || 0, true);
+  dv.setFloat32(16, state.z || 0, true);
+  dv.setFloat32(20, state.vx || 0, true);
+  dv.setFloat32(24, state.vz || 0, true);
+  dv.setFloat32(28, state.heading || 0, true);
+  dv.setFloat32(32, state.angularVel || 0, true);
+  dv.setFloat32(36, state.speed || 0, true);
+  dv.setFloat32(40, state.steer || 0, true);
+  dv.setFloat32(44, state.raceProgress || 0, true);
+  return buf;
+}
+
+function decodeGuestState(dv) {
+  if (dv.byteLength < STATE_BYTES || dv.getUint8(0) !== MSG_STATE) return null;
+  const flags = dv.getUint8(1);
+  return {
+    braking: (flags & 1) !== 0,
+    nitroActive: (flags & 2) !== 0,
+    finished: (flags & 4) !== 0,
+    seq: dv.getUint16(2, true),
+    lap: dv.getUint16(4, true),
+    numId: dv.getUint16(6, true),
+    x: dv.getFloat32(8, true),
+    y: dv.getFloat32(12, true),
+    z: dv.getFloat32(16, true),
+    vx: dv.getFloat32(20, true),
+    vz: dv.getFloat32(24, true),
+    heading: dv.getFloat32(28, true),
+    angularVel: dv.getFloat32(32, true),
+    speed: dv.getFloat32(36, true),
+    steer: dv.getFloat32(40, true),
+    raceProgress: dv.getFloat32(44, true)
+  };
+}
+
+function encodeHostSnapshot(players, seq, hostTimeSec) {
+  const count = Math.min(255, players.length);
+  const buf = new ArrayBuffer(SNAP_HEADER_BYTES + count * SNAP_PLAYER_BYTES);
+  const dv = new DataView(buf);
+  dv.setUint8(0, MSG_SNAPSHOT);
+  dv.setUint8(1, count);
+  dv.setUint16(2, seq & 65535, true);
+  dv.setFloat32(4, hostTimeSec, true);
+
+  let off = SNAP_HEADER_BYTES;
+  for (let i = 0; i < count; i++) {
+    const s = players[i];
+    const flags = (s.braking ? 1 : 0) | (s.nitroActive ? 2 : 0) | (s.finished ? 4 : 0);
+    dv.setUint16(off, s.numId & 65535, true);
+    dv.setUint8(off + 2, flags);
+    dv.setUint8(off + 3, Math.min(255, Math.max(1, s.lap || 1)));
+    dv.setFloat32(off + 4, s.x || 0, true);
+    dv.setFloat32(off + 8, s.y || 0, true);
+    dv.setFloat32(off + 12, s.z || 0, true);
+    dv.setFloat32(off + 16, s.vx || 0, true);
+    dv.setFloat32(off + 20, s.vz || 0, true);
+    dv.setFloat32(off + 24, s.heading || 0, true);
+    dv.setFloat32(off + 28, s.angularVel || 0, true);
+    dv.setFloat32(off + 32, s.speed || 0, true);
+    dv.setFloat32(off + 36, s.steer || 0, true);
+    dv.setFloat32(off + 40, s.raceProgress || 0, true);
+    off += SNAP_PLAYER_BYTES;
+  }
+  return buf;
+}
+
+function decodeHostSnapshot(dv) {
+  if (dv.byteLength < SNAP_HEADER_BYTES || dv.getUint8(0) !== MSG_SNAPSHOT) return null;
+  const count = dv.getUint8(1);
+  if (dv.byteLength < SNAP_HEADER_BYTES + count * SNAP_PLAYER_BYTES) return null;
+  const seq = dv.getUint16(2, true);
+  const hostTimeSec = dv.getFloat32(4, true);
+
+  const items = new Array(count);
+  let off = SNAP_HEADER_BYTES;
+  for (let i = 0; i < count; i++) {
+    const numId = dv.getUint16(off, true);
+    const flags = dv.getUint8(off + 2);
+    const lap = dv.getUint8(off + 3);
+    items[i] = {
+      numId,
+      braking: (flags & 1) !== 0,
+      nitroActive: (flags & 2) !== 0,
+      finished: (flags & 4) !== 0,
+      lap,
+      x: dv.getFloat32(off + 4, true),
+      y: dv.getFloat32(off + 8, true),
+      z: dv.getFloat32(off + 12, true),
+      vx: dv.getFloat32(off + 16, true),
+      vz: dv.getFloat32(off + 20, true),
+      heading: dv.getFloat32(off + 24, true),
+      angularVel: dv.getFloat32(off + 28, true),
+      speed: dv.getFloat32(off + 32, true),
+      steer: dv.getFloat32(off + 36, true),
+      raceProgress: dv.getFloat32(off + 40, true)
+    };
+    off += SNAP_PLAYER_BYTES;
+  }
+  return { seq, hostTimeSec, items };
 }
 
 export class MultiplayerClient {
@@ -44,19 +175,27 @@ export class MultiplayerClient {
     this.onStatusChange = onStatusChange;
 
     this.peer = null;
-    this.hostConn = null;
+    this.hostCtrlConn = null; // Reliable control channel (lobby, voting, kick, finish)
+    this.hostPosConn = null;  // Unreliable UDP-like binary channel (30 Hz car positions!)
     this.isHost = false;
     this.playerId = null;
+    this.myNumId = 1;
     this.hostId = null;
     this.roomCode = '';
     this.connected = false;
+
     this.lastSend = 0;
+    this.sendSeq = 0;
+    this.lastSnapSeq = -1;
+    this.guestRosterByNum = new Map();
 
     this.room = null;
     this.broadcastTimer = null;
     this.broadcastWorker = null;
     this.joinTimeout = null;
     this.nextGuestNum = 2;
+    this.hostStartMs = performance.now();
+    this.hostSnapSeq = 0;
   }
 
   connect({ mode = 'create', name, room = '', teamId, circuitId, totalLaps }) {
@@ -87,7 +226,10 @@ export class MultiplayerClient {
       if (this.peer !== peer) return;
       this.connected = true;
       this.playerId = 'p1';
+      this.myNumId = 1;
       this.hostId = 'p1';
+      this.hostStartMs = performance.now();
+      this.hostSnapSeq = 0;
 
       this.room = {
         code,
@@ -103,7 +245,7 @@ export class MultiplayerClient {
 
       const hostState = {
         id: 'p1',
-        peerId: peer.id,
+        numId: 1,
         name,
         teamId: teamId || 'ferrari',
         ready: false,
@@ -113,6 +255,7 @@ export class MultiplayerClient {
         vx: 0,
         vz: 0,
         heading: 0,
+        angularVel: 0,
         speed: 0,
         steer: 0,
         braking: false,
@@ -123,11 +266,12 @@ export class MultiplayerClient {
         finished: false,
         finishTime: null
       };
-      this.room.players.set('p1', { conn: null, state: hostState });
+      this.room.players.set('p1', { ctrlConn: null, posConn: null, lastSeq: -1, state: hostState });
 
       this.onStatusChange?.('online', code);
       this.onWelcome?.({
         id: 'p1',
+        numId: 1,
         ...this._serializeHostRoom()
       });
 
@@ -136,19 +280,64 @@ export class MultiplayerClient {
 
     peer.on('connection', (conn) => {
       if (this.peer !== peer || !this.room) return;
-      const guestId = `p${this.nextGuestNum++}`;
+
+      // Secondary unreliable binary position channel opened by an already-joined guest!
+      if (conn.metadata?.channel === 'pos') {
+        const pid = conn.metadata.playerId;
+        const entry = this.room.players.get(pid);
+        if (!entry) {
+          try { conn.close(); } catch { /* ignore */ }
+          return;
+        }
+        entry.posConn = conn;
+        conn.on('data', (raw) => {
+          if (!this.room) return;
+          const dv = toDataView(raw);
+          if (!dv) return;
+          const decoded = decodeGuestState(dv);
+          if (!decoded) return;
+          if (!isNewerSeq(decoded.seq, entry.lastSeq)) return;
+          entry.lastSeq = decoded.seq;
+          this._applyDecodedGuestState(entry.state, decoded);
+        });
+        conn.on('close', () => {
+          if (entry.posConn === conn) entry.posConn = null;
+        });
+        conn.on('error', () => {
+          if (entry.posConn === conn) entry.posConn = null;
+        });
+        return;
+      }
+
+      // Primary reliable control channel
+      const guestNum = this.nextGuestNum++;
+      const guestId = `p${guestNum}`;
 
       conn.on('data', (data) => {
-        if (!data || typeof data !== 'object' || !this.room) return;
-        this._handleHostIncoming(guestId, conn, data);
+        if (!this.room) return;
+        const dv = toDataView(data);
+        if (dv) {
+          const entry = this.room.players.get(guestId);
+          if (!entry) return;
+          const decoded = decodeGuestState(dv);
+          if (decoded && isNewerSeq(decoded.seq, entry.lastSeq)) {
+            entry.lastSeq = decoded.seq;
+            this._applyDecodedGuestState(entry.state, decoded);
+          }
+          return;
+        }
+        if (!data || typeof data !== 'object') return;
+        this._handleHostIncoming(guestId, guestNum, conn, data);
       });
 
       const handleDisconnect = () => {
         if (!this.room || !this.room.players.has(guestId)) return;
+        const entry = this.room.players.get(guestId);
+        try { entry?.posConn?.close(); } catch { /* ignore */ }
         this.room.players.delete(guestId);
         delete this.room.votes[guestId];
         const players = this._serializeHostRoom().players;
-        this._broadcastToGuests({
+        this._broadcastControl({
           type: 'leave',
           id: guestId,
           hostId: this.room.hostId,
@@ -173,6 +362,23 @@ export class MultiplayerClient {
     });
   }
 
+  _applyDecodedGuestState(s, d) {
+    s.x = d.x;
+    s.y = d.y;
+    s.z = d.z;
+    s.vx = d.vx;
+    s.vz = d.vz;
+    s.heading = d.heading;
+    s.angularVel = d.angularVel;
+    s.speed = d.speed;
+    s.steer = d.steer;
+    s.braking = d.braking;
+    s.nitroActive = d.nitroActive;
+    s.lap = d.lap;
+    s.raceProgress = d.raceProgress;
+    if (d.finished) s.finished = true;
+  }
+
   _serializeHostRoom() {
     const players = [];
     for (const [, entry] of this.room.players.entries()) {
@@ -189,16 +395,13 @@ export class MultiplayerClient {
     };
   }
 
-  _broadcastToGuests(payload, excludeId = null, dropIfCongested = false) {
+  _broadcastControl(payload, excludeId = null) {
     if (!this.room) return;
     for (const [id, entry] of this.room.players.entries()) {
       if (id === 'p1' || id === excludeId) continue;
-      if (entry.conn && entry.conn.open) {
-        if (dropIfCongested && (entry.conn.dataChannel?.bufferedAmount || 0) > 24576) {
-          continue;
-        }
+      if (entry.ctrlConn && entry.ctrlConn.open) {
         try {
-          entry.conn.send(payload);
+          entry.ctrlConn.send(payload);
         } catch {
           // ignore
         }
@@ -206,9 +409,24 @@ export class MultiplayerClient {
     }
   }
 
-  _handleHostIncoming(guestId, conn, data) {
+  _broadcastBinarySnapshot(buf) {
+    if (!this.room) return;
+    for (const [id, entry] of this.room.players.entries()) {
+      if (id === 'p1') continue;
+      // Prefer unreliable UDP-like posConn (0 head-of-line blocking!); fallback to ctrlConn if still connecting
+      const conn = (entry.posConn && entry.posConn.open) ? entry.posConn : entry.ctrlConn;
+      if (!conn || !conn.open) continue;
+      if ((conn.dataChannel?.bufferedAmount || 0) > 16384) continue;
+      try {
+        conn.send(buf);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  _handleHostIncoming(guestId, guestNum, conn, data) {
     if (data.type === 'join') {
-      // BLOCK MID-RACE / MID-VOTING JOINS!
       if (this.room.phase !== 'lobby') {
         try {
           conn.send({
@@ -216,15 +434,24 @@ export class MultiplayerClient {
             message: 'Race is already in progress! Wait until the Host returns to the lobby.'
           });
         } catch { /* ignore */ }
-        setTimeout(() => {
-          try { conn.close(); } catch { /* ignore */ }
-        }, 120);
+        setTimeout(() => { try { conn.close(); } catch { /* ignore */ } }, 120);
+        return;
+      }
+
+      if (this.room.players.size >= MAX_PLAYERS) {
+        try {
+          conn.send({
+            type: 'join_error',
+            message: `Lobby is full (${MAX_PLAYERS}/${MAX_PLAYERS} drivers)!`
+          });
+        } catch { /* ignore */ }
+        setTimeout(() => { try { conn.close(); } catch { /* ignore */ } }, 120);
         return;
       }
 
       const state = {
         id: guestId,
-        peerId: String(data.peerId || conn.peer || ''),
+        numId: guestNum,
         name: String(data.name || `Driver-${guestId}`).slice(0, 14),
         teamId: String(data.teamId || 'mercedes'),
         ready: false,
@@ -234,6 +461,7 @@ export class MultiplayerClient {
         vx: 0,
         vz: 0,
         heading: 0,
+        angularVel: 0,
         speed: 0,
         steer: 0,
         braking: false,
@@ -244,13 +472,13 @@ export class MultiplayerClient {
         finished: false,
         finishTime: null
       };
-      this.room.players.set(guestId, { conn, state });
+      this.room.players.set(guestId, { ctrlConn: conn, posConn: null, lastSeq: -1, state });
 
       const roomData = this._serializeHostRoom();
-      conn.send({ type: 'welcome', id: guestId, ...roomData });
+      conn.send({ type: 'welcome', id: guestId, numId: guestNum, ...roomData });
 
       const updateMsg = { type: 'lobby_update', ...roomData };
-      this._broadcastToGuests(updateMsg, guestId);
+      this._broadcastControl(updateMsg, guestId);
       this.onLobbyUpdate?.(roomData);
     } else if (data.type === 'ready') {
       const entry = this.room.players.get(guestId);
@@ -258,14 +486,14 @@ export class MultiplayerClient {
       entry.state.ready = Boolean(data.ready);
       if (data.teamId) entry.state.teamId = String(data.teamId);
       const roomData = this._serializeHostRoom();
-      this._broadcastToGuests({ type: 'lobby_update', ...roomData });
+      this._broadcastControl({ type: 'lobby_update', ...roomData });
       this.onLobbyUpdate?.(roomData);
     } else if (data.type === 'team') {
       const entry = this.room.players.get(guestId);
       if (!entry) return;
       entry.state.teamId = String(data.teamId || 'mercedes');
       const roomData = this._serializeHostRoom();
-      this._broadcastToGuests({ type: 'lobby_update', ...roomData });
+      this._broadcastControl({ type: 'lobby_update', ...roomData });
       this.onLobbyUpdate?.(roomData);
     } else if (data.type === 'vote') {
       if (this.room.phase !== 'voting') return;
@@ -273,34 +501,23 @@ export class MultiplayerClient {
       this.room.votes[guestId] = cid;
       const timeLeft = Math.max(0, Math.ceil((this.room.voteEndTime - Date.now()) / 1000));
       const payload = { type: 'vote_update', votes: { ...this.room.votes }, timeLeft };
-      this._broadcastToGuests(payload);
+      this._broadcastControl(payload);
       this.onVoteUpdate?.(payload);
-    } else if (data.type === 'state') {
+    } else if (data.type === 'finish') {
       const entry = this.room.players.get(guestId);
       if (!entry) return;
-      const s = entry.state;
-      s.x = Number(data.x) || 0;
-      s.y = Number(data.y) || 0;
-      s.z = Number(data.z) || 0;
-      s.vx = Number(data.vx) || 0;
-      s.vz = Number(data.vz) || 0;
-      s.heading = Number(data.heading) || 0;
-      s.speed = Number(data.speed) || 0;
-      s.steer = Number(data.steer) || 0;
-      s.braking = Boolean(data.braking);
-      s.nitroActive = Boolean(data.nitroActive);
-      s.lap = Number(data.lap) || 1;
-      s.progress = Number(data.progress) || 0;
-      s.raceProgress = Number(data.raceProgress) || 0;
-      s.finished = Boolean(data.finished);
-      s.finishTime = data.finishTime != null ? Number(data.finishTime) : null;
-      if (data.teamId) s.teamId = String(data.teamId);
+      entry.state.finished = true;
+      entry.state.finishTime = Number(data.finishTime) || 0;
+      entry.state.lap = Number(data.lap) || this.room.totalLaps;
+      entry.state.raceProgress = this.room.totalLaps + 1;
+      const players = this._serializeHostRoom().players;
+      this._broadcastControl({ type: 'player_finish', players });
+      this.onSnapshot?.(players, (performance.now() - this.hostStartMs) * 0.001);
     }
   }
 
   _finalizeVoting() {
     if (!this.room || this.room.phase !== 'voting') return;
-    // Count votes per circuit
     const counts = new Map();
     for (const cid of Object.values(this.room.votes)) {
       counts.set(cid, (counts.get(cid) || 0) + 1);
@@ -317,7 +534,6 @@ export class MultiplayerClient {
       }
     }
 
-    // Pick winner; if tied (or 0 votes), broadcast candidate pool so all clients run the random roulette animation!
     let winnerId;
     let isTie = false;
     let tieReason = '';
@@ -341,10 +557,13 @@ export class MultiplayerClient {
 
     this.room.circuitId = winnerId;
     this.room.phase = 'racing';
+    this.hostStartMs = performance.now();
+    this.hostSnapSeq = 0;
 
     let slot = 0;
     const gridOrder = [];
     for (const [id, entry] of this.room.players.entries()) {
+      entry.lastSeq = -1;
       entry.state.lap = 1;
       entry.state.progress = 0;
       entry.state.raceProgress = -0.01 * (slot + 1);
@@ -362,7 +581,7 @@ export class MultiplayerClient {
       gridOrder,
       ...this._serializeHostRoom()
     };
-    this._broadcastToGuests(payload);
+    this._broadcastControl(payload);
     this.onRaceStart?.(payload);
   }
 
@@ -377,7 +596,7 @@ export class MultiplayerClient {
         if (sec !== this.room.lastBroadcastSec) {
           this.room.lastBroadcastSec = sec;
           const payload = { type: 'vote_update', votes: { ...this.room.votes }, timeLeft: sec };
-          this._broadcastToGuests(payload);
+          this._broadcastControl(payload);
           this.onVoteUpdate?.(payload);
         }
         if (remMs <= 0) {
@@ -387,18 +606,27 @@ export class MultiplayerClient {
       }
 
       if (this.room.phase === 'racing') {
-        const players = this._serializeHostRoom().players;
-        this._broadcastToGuests({ type: 'snapshot', players }, null, true);
-        this.onSnapshot?.(players);
+        const players = [];
+        for (const [, entry] of this.room.players.entries()) {
+          players.push(entry.state);
+        }
+        const hostTimeSec = (performance.now() - this.hostStartMs) * 0.001;
+        const seq = (this.hostSnapSeq++) & 65535;
+        if (players.length > 1) {
+          const bin = encodeHostSnapshot(players, seq, hostTimeSec);
+          this._broadcastBinarySnapshot(bin);
+        }
+        this.onSnapshot?.(players.map((s) => ({ ...s })), hostTimeSec);
       }
     };
 
+    // 30 Hz (33ms) ultra-low-latency Web Worker broadcast tick!
     try {
-      const blob = new Blob(['setInterval(() => postMessage(1), 50);'], { type: 'application/javascript' });
+      const blob = new Blob(['setInterval(() => postMessage(1), 33);'], { type: 'application/javascript' });
       this.broadcastWorker = new Worker(URL.createObjectURL(blob));
       this.broadcastWorker.onmessage = tick;
     } catch {
-      this.broadcastTimer = setInterval(tick, 50);
+      this.broadcastTimer = setInterval(tick, 33);
     }
   }
 
@@ -414,9 +642,81 @@ export class MultiplayerClient {
   }
 
   // ==================== GUEST MODE ====================
+  _syncGuestRoster(players) {
+    if (!players) return;
+    this.guestRosterByNum.clear();
+    for (const p of players) {
+      if (p.numId != null) {
+        this.guestRosterByNum.set(p.numId, { ...p });
+      }
+    }
+  }
+
+  _handleGuestBinarySnapshot(raw) {
+    const dv = toDataView(raw);
+    if (!dv) return;
+    const decoded = decodeHostSnapshot(dv);
+    if (!decoded) return;
+    if (!isNewerSeq(decoded.seq, this.lastSnapSeq)) return;
+    this.lastSnapSeq = decoded.seq;
+
+    const players = [];
+    for (const item of decoded.items) {
+      const meta = this.guestRosterByNum.get(item.numId);
+      if (!meta) continue;
+      meta.x = item.x;
+      meta.y = item.y;
+      meta.z = item.z;
+      meta.vx = item.vx;
+      meta.vz = item.vz;
+      meta.heading = item.heading;
+      meta.angularVel = item.angularVel;
+      meta.speed = item.speed;
+      meta.steer = item.steer;
+      meta.braking = item.braking;
+      meta.nitroActive = item.nitroActive;
+      meta.lap = item.lap;
+      meta.raceProgress = item.raceProgress;
+      if (item.finished) meta.finished = true;
+      players.push({ ...meta });
+    }
+    if (players.length > 0) {
+      this.onSnapshot?.(players, decoded.hostTimeSec);
+    }
+  }
+
+  _openGuestUnreliablePosChannel(peer, roomCode, playerId) {
+    if (this.hostPosConn) {
+      try { this.hostPosConn.close(); } catch { /* ignore */ }
+      this.hostPosConn = null;
+    }
+    try {
+      const posConn = peer.connect(`${PEER_PREFIX}${roomCode}`, {
+        reliable: false,
+        serialization: 'raw',
+        metadata: { channel: 'pos', playerId }
+      });
+      this.hostPosConn = posConn;
+      posConn.on('data', (raw) => {
+        if (this.peer !== peer) return;
+        this._handleGuestBinarySnapshot(raw);
+      });
+      posConn.on('close', () => {
+        if (this.hostPosConn === posConn) this.hostPosConn = null;
+      });
+      posConn.on('error', () => {
+        if (this.hostPosConn === posConn) this.hostPosConn = null;
+      });
+    } catch {
+      this.hostPosConn = null;
+    }
+  }
+
   _joinAsGuest({ name, roomCode, teamId }) {
     this.roomCode = roomCode;
     this.isHost = false;
+    this.lastSnapSeq = -1;
+    this.sendSeq = 0;
     this.onStatusChange?.('connecting', roomCode);
 
     const peer = new Peer({
@@ -439,16 +739,25 @@ export class MultiplayerClient {
 
     peer.on('open', () => {
       if (this.peer !== peer) return;
-      const conn = peer.connect(`${PEER_PREFIX}${roomCode}`, { reliable: true });
-      this.hostConn = conn;
+      const conn = peer.connect(`${PEER_PREFIX}${roomCode}`, {
+        reliable: true,
+        metadata: { channel: 'ctrl' }
+      });
+      this.hostCtrlConn = conn;
 
       conn.on('open', () => {
         if (this.peer !== peer) return;
         this.connected = true;
-        conn.send({ type: 'join', name, teamId: teamId || 'mercedes', peerId: peer.id });
+        conn.send({ type: 'join', name, teamId: teamId || 'mercedes' });
       });
 
       conn.on('data', (data) => {
+        // Binary snapshot fallback if unreliable posConn is still opening
+        const dv = toDataView(data);
+        if (dv) {
+          this._handleGuestBinarySnapshot(data);
+          return;
+        }
         if (!data || typeof data !== 'object') return;
         if (data.type === 'join_error') {
           failJoin(data.message || 'Cannot join lobby.');
@@ -459,27 +768,41 @@ export class MultiplayerClient {
           settled = true;
           if (this.joinTimeout) clearTimeout(this.joinTimeout);
           this.playerId = data.id;
+          this.myNumId = data.numId || 2;
           this.hostId = data.hostId;
           this.roomCode = data.room;
+          this._syncGuestRoster(data.players);
+          this._openGuestUnreliablePosChannel(peer, roomCode, data.id);
           this.onStatusChange?.('online', this.roomCode);
           this.onWelcome?.(data);
         } else if (data.type === 'lobby_update') {
           this.hostId = data.hostId;
+          this._syncGuestRoster(data.players);
           this.onLobbyUpdate?.(data);
         } else if (data.type === 'vote_start') {
+          this._syncGuestRoster(data.players);
           this.onVoteStart?.(data);
         } else if (data.type === 'vote_update') {
           this.onVoteUpdate?.(data);
         } else if (data.type === 'race_start') {
           this.hostId = data.hostId;
+          this.lastSnapSeq = -1;
+          this.sendSeq = 0;
+          this._syncGuestRoster(data.players);
+          if (!this.hostPosConn || !this.hostPosConn.open) {
+            this._openGuestUnreliablePosChannel(peer, roomCode, this.playerId);
+          }
           this.onRaceStart?.(data);
         } else if (data.type === 'return_lobby') {
           this.hostId = data.hostId;
+          this._syncGuestRoster(data.players);
           this.onReturnLobby?.(data);
-        } else if (data.type === 'snapshot') {
-          this.onSnapshot?.(data.players);
+        } else if (data.type === 'player_finish') {
+          this._syncGuestRoster(data.players);
+          this.onSnapshot?.(data.players, null);
         } else if (data.type === 'leave') {
           if (data.hostId !== undefined) this.hostId = data.hostId;
+          this._syncGuestRoster(data.players);
           this.onLeave?.(data);
         }
       });
@@ -518,24 +841,26 @@ export class MultiplayerClient {
     if (!entry) return;
 
     try {
-      if (entry.conn && entry.conn.open) {
-        entry.conn.send({
+      if (entry.ctrlConn && entry.ctrlConn.open) {
+        entry.ctrlConn.send({
           type: 'kicked',
           message: 'You were kicked from the lobby by the Host.'
         });
       }
     } catch { /* ignore */ }
 
-    const connToClose = entry.conn;
+    const ctrlToClose = entry.ctrlConn;
+    const posToClose = entry.posConn;
     this.room.players.delete(targetId);
     delete this.room.votes[targetId];
 
     setTimeout(() => {
-      try { connToClose?.close(); } catch { /* ignore */ }
+      try { ctrlToClose?.close(); } catch { /* ignore */ }
+      try { posToClose?.close(); } catch { /* ignore */ }
     }, 80);
 
     const players = this._serializeHostRoom().players;
-    this._broadcastToGuests({ type: 'leave', id: targetId, hostId: this.room.hostId, players });
+    this._broadcastControl({ type: 'leave', id: targetId, hostId: this.room.hostId, players });
     this.onLeave?.({ id: targetId, hostId: this.room.hostId, players });
   }
 
@@ -547,10 +872,10 @@ export class MultiplayerClient {
       entry.state.ready = Boolean(ready);
       if (teamId) entry.state.teamId = String(teamId);
       const roomData = this._serializeHostRoom();
-      this._broadcastToGuests({ type: 'lobby_update', ...roomData });
+      this._broadcastControl({ type: 'lobby_update', ...roomData });
       this.onLobbyUpdate?.(roomData);
-    } else if (this.hostConn?.open) {
-      this.hostConn.send({ type: 'ready', ready: Boolean(ready), teamId });
+    } else if (this.hostCtrlConn?.open) {
+      this.hostCtrlConn.send({ type: 'ready', ready: Boolean(ready), teamId });
     }
   }
 
@@ -561,10 +886,10 @@ export class MultiplayerClient {
       if (!entry) return;
       entry.state.teamId = String(teamId);
       const roomData = this._serializeHostRoom();
-      this._broadcastToGuests({ type: 'lobby_update', ...roomData });
+      this._broadcastControl({ type: 'lobby_update', ...roomData });
       this.onLobbyUpdate?.(roomData);
-    } else if (this.hostConn?.open) {
-      this.hostConn.send({ type: 'team', teamId });
+    } else if (this.hostCtrlConn?.open) {
+      this.hostCtrlConn.send({ type: 'team', teamId });
     }
   }
 
@@ -574,11 +899,10 @@ export class MultiplayerClient {
       this.room.totalLaps = Math.max(1, Math.min(50, Number(totalLaps) || 3));
     }
     const roomData = this._serializeHostRoom();
-    this._broadcastToGuests({ type: 'lobby_update', ...roomData });
+    this._broadcastControl({ type: 'lobby_update', ...roomData });
     this.onLobbyUpdate?.(roomData);
   }
 
-  // Host clicks START RACE -> enters 15-second real-time Circuit Voting!
   sendStartVoting() {
     if (!this.connected || !this.isHost || !this.room) return;
     for (const [id, entry] of this.room.players.entries()) {
@@ -596,20 +920,20 @@ export class MultiplayerClient {
       votes: {},
       ...this._serializeHostRoom()
     };
-    this._broadcastToGuests(payload);
+    this._broadcastControl(payload);
     this.onVoteStart?.(payload);
   }
 
   sendVote(circuitId) {
     if (!this.connected) return;
     if (this.isHost && this.room && this.room.phase === 'voting') {
-      this.room.votes['p1'] = String(circuitId);
+      this.room.votes.p1 = String(circuitId);
       const timeLeft = Math.max(0, Math.ceil((this.room.voteEndTime - Date.now()) / 1000));
       const payload = { type: 'vote_update', votes: { ...this.room.votes }, timeLeft };
-      this._broadcastToGuests(payload);
+      this._broadcastControl(payload);
       this.onVoteUpdate?.(payload);
-    } else if (this.hostConn?.open) {
-      this.hostConn.send({ type: 'vote', circuitId: String(circuitId) });
+    } else if (this.hostCtrlConn?.open) {
+      this.hostCtrlConn.send({ type: 'vote', circuitId: String(circuitId) });
     }
   }
 
@@ -624,49 +948,61 @@ export class MultiplayerClient {
       entry.state.raceProgress = 0;
     }
     const payload = { type: 'return_lobby', ...this._serializeHostRoom() };
-    this._broadcastToGuests(payload);
+    this._broadcastControl(payload);
     this.onReturnLobby?.(payload);
   }
 
   sendState(state) {
     if (!this.connected) return;
-    const compact = {
-      type: 'state',
-      x: Math.round(state.x * 100) / 100,
-      y: Math.round((state.y || 0) * 100) / 100,
-      z: Math.round(state.z * 100) / 100,
-      vx: Math.round((state.vx || 0) * 10) / 10,
-      vz: Math.round((state.vz || 0) * 10) / 10,
-      heading: Math.round(state.heading * 1000) / 1000,
-      speed: Math.round(state.speed * 10) / 10,
-      steer: Math.round(state.steer * 100) / 100,
-      braking: Boolean(state.braking),
-      nitroActive: Boolean(state.nitroActive),
-      lap: state.lap,
-      progress: Math.round(state.progress * 1000) / 1000,
-      raceProgress: Math.round((state.raceProgress || 0) * 10000) / 10000,
-      finished: Boolean(state.finished),
-      finishTime: state.finishTime,
-      teamId: state.teamId
-    };
 
     if (this.isHost && this.room) {
       const entry = this.room.players.get('p1');
-      if (entry) Object.assign(entry.state, compact);
+      if (entry) {
+        const s = entry.state;
+        s.x = state.x;
+        s.y = state.y || 0;
+        s.z = state.z;
+        s.vx = state.vx || 0;
+        s.vz = state.vz || 0;
+        s.heading = state.heading;
+        s.angularVel = state.angularVel || 0;
+        s.speed = state.speed;
+        s.steer = state.steer;
+        s.braking = Boolean(state.braking);
+        s.nitroActive = Boolean(state.nitroActive);
+        s.lap = state.lap;
+        s.progress = state.progress;
+        s.raceProgress = state.raceProgress || 0;
+        if (state.finished && !s.finished) {
+          s.finished = true;
+          s.finishTime = state.finishTime;
+          this._broadcastControl({ type: 'player_finish', players: this._serializeHostRoom().players });
+        }
+      }
       return;
     }
 
-    const now = performance.now();
-    if (now - this.lastSend < 55 && !state.finished) return;
-    if (!state.finished && (this.hostConn?.dataChannel?.bufferedAmount || 0) > 24576) return;
-    this.lastSend = now;
-
-    if (this.hostConn?.open) {
+    // Reliable finish event on control channel so exact finishTime is NEVER lost
+    if (state.finished && this.hostCtrlConn?.open) {
       try {
-        this.hostConn.send(compact);
-      } catch {
-        // ignore
-      }
+        this.hostCtrlConn.send({ type: 'finish', finishTime: state.finishTime, lap: state.lap });
+      } catch { /* ignore */ }
+    }
+
+    // 30 Hz (33ms) ultra-light 48-byte binary state over unreliable UDP-like channel!
+    const now = performance.now();
+    if (now - this.lastSend < 32 && !state.finished) return;
+    const conn = (this.hostPosConn && this.hostPosConn.open) ? this.hostPosConn : this.hostCtrlConn;
+    if (!conn || !conn.open) return;
+    if (!state.finished && (conn.dataChannel?.bufferedAmount || 0) > 16384) return;
+
+    this.lastSend = now;
+    const seq = (this.sendSeq++) & 65535;
+    const bin = encodeGuestState(this.myNumId, seq, state);
+    try {
+      conn.send(bin);
+    } catch {
+      // ignore
     }
   }
 
@@ -676,15 +1012,20 @@ export class MultiplayerClient {
       this.joinTimeout = null;
     }
     this._stopHostTickLoop();
-    if (this.hostConn) {
-      try { this.hostConn.close(); } catch { /* ignore */ }
-      this.hostConn = null;
+    if (this.hostPosConn) {
+      try { this.hostPosConn.close(); } catch { /* ignore */ }
+      this.hostPosConn = null;
+    }
+    if (this.hostCtrlConn) {
+      try { this.hostCtrlConn.close(); } catch { /* ignore */ }
+      this.hostCtrlConn = null;
     }
     if (this.peer) {
       try { this.peer.destroy(); } catch { /* ignore */ }
       this.peer = null;
     }
     this.room = null;
+    this.guestRosterByNum.clear();
     this.isHost = false;
     this.connected = false;
     this.playerId = null;

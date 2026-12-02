@@ -18,9 +18,7 @@ export class HUD {
     this.lobbyRoomCodeEl = document.getElementById('lobby-room-code');
     this.lobbyNetTagEl = document.getElementById('lobby-net-tag');
     this.lobbyGfxBtn = document.getElementById('lobby-gfx-btn');
-    this.lobbyVoiceBtn = document.getElementById('lobby-voice-btn');
     this.hudGfxBtn = document.getElementById('btn-gfx');
-    this.hudVoiceBtn = document.getElementById('btn-voice');
     this.wrongWayBanner = document.getElementById('wrong-way-banner');
     this.wrongWayTimerEl = document.getElementById('wrong-way-timer');
     this.nitroFillEl = document.getElementById('hud-nitro-fill');
@@ -620,26 +618,6 @@ export class HUD {
         this.wrongWayTimerEl.textContent = `AUTO RESET IN ${sec}s — TURN AROUND!`;
       }
     }
-  }
-
-  setVoiceState({ enabled, muted, hasMic, connectedCount = 0 }) {
-    const applyBtn = (btn, isLobby) => {
-      if (!btn) return;
-      btn.classList.remove('voice-live', 'voice-muted');
-      if (!enabled) {
-        btn.textContent = isLobby ? 'VOICE: OFF' : 'MIC OFF';
-      } else if (!muted && hasMic) {
-        btn.classList.add('voice-live');
-        btn.textContent = isLobby
-          ? `VOICE: ON${connectedCount > 0 ? ` (${connectedCount})` : ''}`
-          : `MIC ON${connectedCount > 0 ? ` (${connectedCount})` : ''}`;
-      } else {
-        btn.classList.add('voice-muted');
-        btn.textContent = isLobby ? 'VOICE: MUTED' : 'MUTED';
-      }
-    };
-    applyBtn(this.lobbyVoiceBtn, true);
-    applyBtn(this.hudVoiceBtn, false);
   }
 
   setGfxLabel(mode) {
